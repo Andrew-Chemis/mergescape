@@ -59,7 +59,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Synthesize the stack
         run: pnpm --filter @mergescape/infra exec cdk synth --quiet --no-lookups
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: pip install cfn-lint==1.60.0 checkov==3.4.3
