@@ -49,6 +49,7 @@ describe('cdk.json', () => {
       alertEmail: PLACEHOLDER_ALERT_EMAIL,
       accountId: undefined,
       region: 'us-east-1',
+      reservedConcurrency: true,
     });
   });
 });
@@ -126,6 +127,25 @@ describe('readSettings', () => {
     expect(() =>
       readSettings(lookup({ ...valid, accountId: '', pagesOrigin: PLACEHOLDER_PAGES_ORIGIN })),
     ).not.toThrow();
+  });
+
+  it.each([
+    [true, true],
+    ['true', true],
+    [false, false],
+    ['false', false],
+    ['', true],
+    [undefined, true],
+  ])('reads reservedConcurrency=%j as %s', (value, expected) => {
+    expect(readSettings(lookup({ ...valid, reservedConcurrency: value })).reservedConcurrency).toBe(
+      expected,
+    );
+  });
+
+  it('rejects a reservedConcurrency that is not true or false', () => {
+    expect(() => readSettings(lookup({ ...valid, reservedConcurrency: 'off' }))).toThrow(
+      /context reservedConcurrency=/,
+    );
   });
 
   it('names the stack and table mergescape for prod and mergescape-<stage> otherwise', () => {
@@ -214,5 +234,20 @@ describe('deploying through the landing zone', () => {
   it('is one stack, with the retained table the only thing a failed deploy cannot take away', () => {
     const { app } = synth();
     expect(app.synth().stacksRecursively.map((s) => s.stackName)).toEqual(['mergescape']);
+  });
+});
+
+describe('reservedConcurrency=false', () => {
+  it('leaves both functions without reserved concurrency, for an account whose quota is below 115', () => {
+    const { template } = synth({ ...DEPLOY_CONTEXT, reservedConcurrency: 'false' });
+    const functions = Object.values(
+      template.findResources('AWS::Lambda::Function', {
+        Properties: { Handler: 'index.handler' },
+      }),
+    );
+    expect(functions).toHaveLength(2);
+    for (const fn of functions) {
+      expect(fn.Properties).not.toHaveProperty('ReservedConcurrentExecutions');
+    }
   });
 });

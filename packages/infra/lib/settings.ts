@@ -25,6 +25,12 @@ export interface Settings {
   /** The AWS account the app is vended; unset means an environment-agnostic stack that is only synthesized. */
   readonly accountId: string | undefined;
   readonly region: string;
+  /**
+   * Reserve concurrency for the two functions (10 for `ingest`, 5 for `api`), which caps a request flood.
+   * Lambda keeps 100 executions unreserved, so this needs an account quota of at least 115: a new account
+   * at the quota of 10 cannot deploy with it on. `deploy.yml` passes the RESERVED_CONCURRENCY variable.
+   */
+  readonly reservedConcurrency: boolean;
 }
 
 const PATTERNS = {
@@ -49,6 +55,15 @@ const PATTERNS = {
 } as const satisfies Record<string, readonly [RegExp, string]>;
 
 type SettingName = keyof typeof PATTERNS;
+
+/** A boolean context value: JSON true/false from cdk.json, or the string `true`/`false` from `-c`. */
+function readFlag(get: (key: string) => unknown, name: string, fallback: boolean): boolean {
+  const raw: unknown = get(name);
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (raw === true || raw === 'true') return true;
+  if (raw === false || raw === 'false') return false;
+  throw new Error(`context ${name}=${JSON.stringify(raw)} is invalid: expected true or false`);
+}
 
 /** `-c key=value` arrives as a string, and a variable that is unset in CI as an empty one. */
 function read(
@@ -87,6 +102,7 @@ export function readSettings(get: (key: string) => unknown): Settings {
     alertEmail: required('alertEmail', PLACEHOLDER_ALERT_EMAIL),
     accountId: read(get, 'accountId', undefined),
     region: required('region', DEFAULT_REGION),
+    reservedConcurrency: readFlag(get, 'reservedConcurrency', true),
   };
   if (settings.accountId !== undefined) {
     if (settings.pagesOrigin === PLACEHOLDER_PAGES_ORIGIN) {

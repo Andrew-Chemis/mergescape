@@ -69,7 +69,8 @@ export class MergescapeStack extends Stack {
 
   constructor(scope: Construct, id: string, props: MergescapeStackProps) {
     super(scope, id, props);
-    const { pagesOrigin, clientBasePath, ssmPrefix, stage, alertEmail } = props.settings;
+    const { pagesOrigin, clientBasePath, ssmPrefix, stage, alertEmail, reservedConcurrency } =
+      props.settings;
     const name = baseNameFor(stage);
 
     // ---------------------------------------------------------------------------------------------
@@ -141,7 +142,8 @@ export class MergescapeStack extends Stack {
     this.ingestFunction = new nodejs.NodejsFunction(this, 'IngestFunction', {
       ...functionBase('Ingest', 'ingest'),
       description: 'Verifies GitHub webhook signatures, scores events and writes the results.',
-      reservedConcurrentExecutions: 10,
+      // Off only while the account's concurrency quota is below 115 (see Settings.reservedConcurrency).
+      ...(reservedConcurrency ? { reservedConcurrentExecutions: 10 } : {}),
     });
     this.apiFunction = new nodejs.NodejsFunction(this, 'ApiFunction', {
       ...functionBase('Api', 'api'),
@@ -149,7 +151,7 @@ export class MergescapeStack extends Stack {
       // The Monday rollover walks every profile in this function, so it gets a longer limit than the
       // 10 s of the request paths.
       timeout: Duration.seconds(60),
-      reservedConcurrentExecutions: 5,
+      ...(reservedConcurrency ? { reservedConcurrentExecutions: 5 } : {}),
     });
 
     const secretsArn = this.formatArn({
