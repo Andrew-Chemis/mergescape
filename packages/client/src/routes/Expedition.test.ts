@@ -7,6 +7,7 @@ import type { Api } from '../lib/api';
 import { createFixtureApi } from '../lib/fixtures/api';
 import { fixtureCharm, fixtureMe } from '../lib/fixtures/state';
 import {
+  freezeClock,
   forbidNetwork,
   mockReducedMotion,
   NOW,
@@ -21,6 +22,7 @@ const HOUR = 3_600_000;
 
 /** The fixture api for these tests: the clock is the test's NOW, so every time is exact. */
 function fixtureApi(options: Parameters<typeof createFixtureApi>[0] = {}): Api {
+  freezeClock();
   return createFixtureApi({ now: NOW, ...options });
 }
 

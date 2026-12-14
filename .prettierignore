@@ -8,3 +8,6 @@ pnpm-lock.yaml
 .kiro
 SPEC.md
 mergescape-mocks.html
+
+# Agent hooks are synced from the shared skills plugin; keep them byte-identical to the source.
+.claude
