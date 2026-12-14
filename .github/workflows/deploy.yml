@@ -67,7 +67,7 @@ jobs:
         with:
           # A workflow_run run starts on the tip of main, which may be newer than the commit CI approved.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Enable pnpm via corepack
@@ -162,7 +162,7 @@ jobs:
         with:
           # A workflow_run run starts on the tip of main, which may be newer than the commit CI approved.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Enable pnpm via corepack
