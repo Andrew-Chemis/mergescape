@@ -32,13 +32,22 @@ export interface RenderAppOptions {
   skipWait?: boolean;
 }
 
+/**
+ * Stop the clock at NOW. A fixture api reads the clock when it is built and counts "now" from there, so a
+ * test that builds its own api must stop the clock first: built on the real clock, the fixture's "now"
+ * drifts by however far today is from NOW, and a job due at NOW + 1 h reads as not finished.
+ */
+export function freezeClock(): void {
+  if (!vi.isFakeTimers()) {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+  }
+}
+
 /** Render the whole app on fixture data, without a network, and wait until it has loaded. */
 export async function renderApp(options: RenderAppOptions = {}) {
   window.location.hash = options.hash ?? '#/';
   // Relative times ("2 min ago") are measured against the fixture's clock.
-  if (!vi.isFakeTimers()) {
-    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
-  }
+  freezeClock();
   const api =
     options.api === undefined
       ? createFixtureApi({

@@ -5,12 +5,13 @@ import { ApiError } from '../lib/api';
 import type { Api } from '../lib/api';
 import { createFixtureApi } from '../lib/fixtures/api';
 import { fixtureMe } from '../lib/fixtures/state';
-import { forbidNetwork, NOW, renderApp, textOf } from '../test/helpers';
+import { freezeClock, forbidNetwork, NOW, renderApp, textOf } from '../test/helpers';
 
 forbidNetwork();
 
 /** The fixture api for these tests: the clock is the test's NOW, so every time is exact. */
 function fixtureApi(options: Parameters<typeof createFixtureApi>[0] = {}): Api {
+  freezeClock();
   return createFixtureApi({ now: NOW, ...options });
 }
 
