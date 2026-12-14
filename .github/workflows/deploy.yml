@@ -22,9 +22,9 @@ name: Deploy
 #   AWS_REGION           optional, default us-east-1 (the region the landing zone declares the account for)
 #   SSM_PREFIX           optional, default /mergescape
 #   STAGE                optional, default prod
-#   RESERVED_CONCURRENCY optional, default false; true reserves 10 + 5 concurrent executions for the two
-#                        Lambdas (caps a request flood). Needs an account quota of at least 115 concurrent
-#                        executions; set it to true once Service Quotas shows that
+#   RESERVED_CONCURRENCY optional, default true: reserves 10 + 5 concurrent executions for the two Lambdas
+#                        (caps a request flood). Needs an account quota of at least 115 concurrent executions;
+#                        set it to false only for an account whose quota is still lower
 #   AWS_DEPLOY_ROLE_ARN  optional; only for a fork that deploys outside the landing zone. Default
 #                        arn:aws:iam::324404179305:role/lz-mergescape-deploy
 
@@ -106,7 +106,7 @@ jobs:
           CLIENT_BASE_PATH: ${{ vars.CLIENT_BASE_PATH }}
           SSM_PREFIX: ${{ vars.SSM_PREFIX || '/mergescape' }}
           STAGE: ${{ vars.STAGE || 'prod' }}
-          RESERVED_CONCURRENCY: ${{ vars.RESERVED_CONCURRENCY || 'false' }}
+          RESERVED_CONCURRENCY: ${{ vars.RESERVED_CONCURRENCY || 'true' }}
         run: |
           # The Lambdas compare PAGES_ORIGIN with new URL(PAGES_ORIGIN).origin, which is always lowercase, and
           # refuse to start on a mismatch: https://Owner.github.io would make every request a 500.

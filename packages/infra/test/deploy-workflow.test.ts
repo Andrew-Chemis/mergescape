@@ -94,8 +94,9 @@ describe('deploy.yml, the stack job', () => {
       expect(stack, context).toContain(`-c ${context}`);
     }
     expect(stack).toContain('ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}');
-    // Off until the account's Lambda concurrency quota allows the 10 + 5 reserved executions.
-    expect(stack).toContain("RESERVED_CONCURRENCY: ${{ vars.RESERVED_CONCURRENCY || 'false' }}");
+    // On by default: the cap on a request flood. A repository variable can turn it off for an account
+    // whose Lambda concurrency quota is below the 115 the 10 + 5 reserved executions need.
+    expect(stack).toContain("RESERVED_CONCURRENCY: ${{ vars.RESERVED_CONCURRENCY || 'true' }}");
     expect(deploy).toContain("AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}");
     // Nothing of SAM is left.
     expect(deploy).not.toMatch(/\bsam\b|SAM_CLI|STACK_NAME/);
