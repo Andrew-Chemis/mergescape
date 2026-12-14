@@ -1,0 +1,45 @@
+{
+  "action": "added",
+  "installation": {
+    "id": 900001,
+    "node_id": "I_fake900001",
+    "account": {
+      "login": "example-org",
+      "id": 5000001,
+      "type": "Organization",
+      "html_url": "https://github.com/example-org",
+      "avatar_url": "https://avatars.example.invalid/u/5000001"
+    },
+    "repository_selection": "selected",
+    "access_tokens_url": "https://api.github.com/app/installations/900001/access_tokens",
+    "app_id": 400001,
+    "app_slug": "mergescape-dev",
+    "permissions": {
+      "pull_requests": "read",
+      "metadata": "read"
+    },
+    "events": ["pull_request", "pull_request_review"],
+    "created_at": "2026-11-01T00:00:00Z"
+  },
+  "repository_selection": "selected",
+  "repositories_added": [
+    {
+      "id": 100003,
+      "node_id": "R_fake100003",
+      "name": "new-repo",
+      "full_name": "example-org/new-repo",
+      "private": true
+    }
+  ],
+  "repositories_removed": [],
+  "requester": null,
+  "sender": {
+    "login": "alice-example",
+    "id": 1001,
+    "node_id": "U_fake1001",
+    "type": "User",
+    "site_admin": false,
+    "avatar_url": "https://avatars.example.invalid/u/1001",
+    "html_url": "https://github.com/alice-example"
+  }
+}

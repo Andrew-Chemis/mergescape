@@ -1,0 +1,247 @@
+/* Tokens from the mocks (.kiro/specs/mergescape/mocks.html): dark stone, wood frames, parchment. */
+:root {
+  --bg: #0e0b0a;
+  --stone: #2a2420;
+  --stone2: #36302a;
+  --wood: #5a3b1e;
+  --wood2: #7a5330;
+  --parch: #e9d8b0;
+  --parch2: #d7c197;
+  --fg: #efe6d3;
+  --fg-dim: #c2b499;
+  --ink: #2b1d10;
+  --gold: #f2c14e;
+  --xp: #49c178;
+  --chips: #5ec8ff;
+  --mult: #ff5c5c;
+  --purple: #a371f7;
+  --display: 'Pixelify Sans', 'Trebuchet MS', sans-serif;
+  --body: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  background-image: radial-gradient(ellipse at 50% 0%, #1d1612 0, var(--bg) 60%);
+  color: var(--fg);
+  font: 16px/1.55 var(--body);
+}
+.wrap {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+a {
+  color: var(--gold);
+}
+a:focus-visible,
+.btn:focus-visible {
+  outline: 3px solid var(--chips);
+  outline-offset: 2px;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus {
+  left: 16px;
+  top: 8px;
+  background: var(--stone);
+  padding: 6px 10px;
+  z-index: 10;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  margin: 0;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(40px, 8vw, 72px);
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 3px 3px 0 #000;
+}
+h2 {
+  font-size: 26px;
+  color: var(--parch);
+  margin: 48px 0 10px;
+}
+h3 {
+  font-size: 18px;
+  color: var(--gold);
+}
+p {
+  max-width: 68ch;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 18px;
+  padding-bottom: 18px;
+}
+.brand {
+  font: 700 22px var(--display);
+  color: var(--parch);
+  text-decoration: none;
+}
+.top nav {
+  margin-left: auto;
+  display: flex;
+  gap: 16px;
+  font-size: 14px;
+}
+.eyebrow {
+  font: 600 12px/1.2 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+.hero {
+  display: flex;
+  gap: 32px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 32px 0 8px;
+}
+.pitch {
+  flex: 1 1 320px;
+}
+.lede {
+  font-size: 18px;
+}
+.btn {
+  display: inline-block;
+  font: 700 16px var(--display);
+  padding: 12px 18px;
+  background: linear-gradient(#8a6038, #5a3b1e);
+  color: var(--parch);
+  border: 2px solid #000;
+  box-shadow: inset 0 0 0 2px var(--wood2);
+  text-decoration: none;
+}
+.btn.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.soon {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--fg-dim);
+}
+.panel {
+  background: #201a16;
+  border: 2px solid #000;
+  box-shadow: inset 0 0 0 2px var(--wood);
+  padding: 14px 16px;
+}
+.panel.parch {
+  background: var(--parch);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--parch2);
+}
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.steps p {
+  margin: 6px 0 0;
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 24px;
+  align-items: end;
+}
+.monsters {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+figure {
+  margin: 0;
+}
+figcaption {
+  font: 600 14px var(--display);
+  color: #6b3f12;
+  margin-bottom: 8px;
+}
+.score {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.score .l {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.score dt {
+  color: #5a4a30;
+}
+.score dd {
+  margin: 0;
+  font-weight: 600;
+}
+.score .points dd {
+  color: #1d5f8a;
+}
+.score .power dd {
+  color: #a3262a;
+}
+.score .zone dd {
+  color: #5b2fa8;
+}
+.score .xp {
+  border-top: 2px solid var(--parch2);
+  padding-top: 6px;
+  font-size: 18px;
+}
+.score .xp dd {
+  color: #1f6b3e;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.promise {
+  margin-top: 48px;
+}
+.promise h2 {
+  margin-top: 0;
+}
+.prose {
+  padding: 24px 0;
+}
+.prose h1 {
+  font-size: 44px;
+}
+.sub {
+  color: var(--fg-dim);
+}
+.foot {
+  margin-top: 56px;
+  padding-bottom: 40px;
+  color: var(--fg-dim);
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

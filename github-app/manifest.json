@@ -1,0 +1,20 @@
+{
+  "name": "Mergescape",
+  "url": "https://mergescape.io",
+  "description": "An idle RPG powered by your real code review work. Read-only: it never reads your code.",
+  "public": true,
+  "hook_attributes": {
+    "url": "https://REPLACE-WITH-INGEST-FUNCTION-URL/",
+    "active": false
+  },
+  "redirect_url": "https://mergescape.io/",
+  "callback_urls": ["https://REPLACE-WITH-API-FUNCTION-URL/auth/callback"],
+  "setup_url": "https://mergescape.io/",
+  "setup_on_update": false,
+  "request_oauth_on_install": false,
+  "default_permissions": {
+    "pull_requests": "read",
+    "metadata": "read"
+  },
+  "default_events": ["pull_request", "pull_request_review", "pull_request_review_comment"]
+}

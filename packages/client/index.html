@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://*.lambda-url.us-west-2.on.aws; base-uri 'self'; form-action 'self'"
+    />
+    <title>Mergescape — an idle RPG powered by your code reviews</title>
+    <meta
+      name="description"
+      content="An idle RPG where the only way to gain XP is to open, review and merge real pull requests. Read-only GitHub App. We never read your code."
+    />
+    <meta name="theme-color" content="#0e0b0a" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta property="og:title" content="Mergescape" />
+    <meta
+      property="og:description"
+      content="Level up by merging and reviewing real pull requests."
+    />
+    <meta property="og:url" content="https://mergescape.io/" />
+    <meta property="og:type" content="website" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>Mergescape needs JavaScript to run the game.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

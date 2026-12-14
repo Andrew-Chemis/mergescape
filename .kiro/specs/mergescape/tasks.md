@@ -20,14 +20,14 @@ Conventions for the implementer:
   - _Requirements: 14.1, 14.2, 14.4_
   - Verify: `pnpm install && pnpm lint && pnpm test && pnpm build` succeed on a clean clone; CI is green.
 
-- [ ] 2. **[v0]** Shared package: tables, types, constants
+- [x] 2. **[v0]** Shared package: tables, types, constants
   - `d2table.ts`: the exact table from research.md §2 and `levelFor(xp)` (binary search), `xpToNext(xp)`, `progressWithinLevel(xp)`.
   - `constants.ts`: every number in design.md §4.2, §6.1, §6.5 (points, caps, zone exponent 1.6, shop prices, rarity weights, act percentages, gold payouts, interest rule).
   - `types.ts`: `GameEvent` (normalised from webhooks), `PlayerState`, `PRState`, `ScoreResult` with `breakdown: {label: string; value: number; kind: 'points'|'power'|'zone'|'xp'}[]`, `Skill`, `Charm`, `Pledge`, `Voucher`, `Mogul`, `RunState`, `ShopStock`.
   - _Requirements: 5.1, 5.2, 4.8_
   - Verify: tests for the spot checks in research.md §2; `levelFor(3520485254) === 99`; `levelFor(3520485253) === 98`; `levelFor(0) === 1`.
 
-- [ ] 3. **[v0]** Shared package: scorer core
+- [x] 3. **[v0]** Shared package: scorer core
   - `score.ts`: pure `score(event, player, pr, now): ScoreResult` implementing Requirement 4.2–4.9 with Power fixed at 1 and no Charms/Pledges/Moguls yet (hooks in place).
   - Implement caps with per-PR and per-day counters carried on `PlayerState`/`PRState` (opens today, reviews per PR per reviewer, inline comments per PR per reviewer, daily first-event flag, streak weeks).
   - Size points: `Math.min(120, Math.round(40 * Math.log2(1 + (adds + dels) / 50)))`.
@@ -36,7 +36,7 @@ Conventions for the implementer:
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.6, 4.7, 4.8, 4.9, 2.7_
   - Verify: one test per table row and per cap boundary; design.md §4.5 worked examples reproduce exactly; 100% branch coverage on `score.ts`.
 
-- [ ] 4. **[v0]** Shared package: webhook normaliser
+- [x] 4. **[v0]** Shared package: webhook normaliser
   - `normalize.ts`: `(eventName, payload) → GameEvent[]` for `pull_request` (opened, ready_for_review, closed with merged true/false, synchronize counted only), `pull_request_review` (submitted, by state), `pull_request_review_comment` (created), `installation`, `installation_repositories`.
   - Extract only the fields listed in research.md §5. Strip everything else at this boundary so nothing downstream can leak.
   - Mark actors as bot per Requirement 2.7.
