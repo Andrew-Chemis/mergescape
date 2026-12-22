@@ -214,7 +214,13 @@ const server = createServer(async (request, response) => {
           'reload the page to try again. If you stop now, delete that App on GitHub before you start over.',
       );
     }
-    send(500, page('The setup did not finish', '<p>The terminal shows why. Leave it running, then reload this page to try again.</p>'));
+    send(
+      500,
+      page(
+        'The setup did not finish',
+        '<p>The terminal shows why. Leave it running, then reload this page to try again.</p>',
+      ),
+    );
   } finally {
     busy = false;
   }
