@@ -86,9 +86,12 @@ PR:      installation_id, repo_id, repo_private(bool), pr_number, author_id,
          additions, deletions, changed_files, commits, review_round_count, sync_count,
          draft(bool), base_ref_is_default(bool)
 Review:  pr_key, reviewer_id, reviewer_is_bot(bool), state(APPROVED|CHANGES_REQUESTED|COMMENTED),
-         submitted_at, inline_comment_count, counted (delivery ids only)
-(Per-reviewer caps are derived from the review records, not stored separately.
- Inline comments have one record per reviewer per PR; `counted` lists the delivery ids in it, in order.)
+         submitted_at
+Reviewer on a PR (one per reviewer):
+         pr_key, reviewer_id, reviewer_is_bot(bool), inline_comment_count,
+         counted, counted_decisions, counted_comments (delivery ids only)
+(The reviewer record holds the per-reviewer caps. Each list names, in order, the deliveries that hold a
+ place under one cap: inline comments, approvals and change requests, comment-only reviews.)
 ```
 
 No titles, bodies, file paths, or comment text. Repo *names* are shown to the owner only, fetched live from GitHub when the owner is logged in (never persisted for private repos). The numeric `repo_id` is enough for the game.
@@ -418,12 +421,18 @@ Scheduled work (weekly run roll-over, auto-picks) runs as an EventBridge rule �
 | `USER#<gh_id>` | `FEAT#<feat_id>` | unlocked_at, unlocking event key, pinned(bool) |
 | `PR#<repo_id>#<number>` | `META` | PR metadata from 3.4 (shared across users) |
 | `PR#<repo_id>#<number>` | `REVIEW#<iso_ts>#<reviewer_id>#<delivery_id>` | one human review |
-| `PR#<repo_id>#<number>` | `INLINE#<reviewer_id>` | that reviewer's inline comments on the PR: count and `counted` delivery ids. One conditional update claims a place under the cap of 10, so a burst cannot exceed it |
+| `PR#<repo_id>#<number>` | `INLINE#<reviewer_id>` | that reviewer's record on the PR: inline comment count and the delivery id lists `counted` (inline comments, cap 10), `counted_decisions` (cap 2) and `counted_comments` (cap 1). One conditional update claims a place in a list, so deliveries processed together cannot exceed a cap |
 | `INSTALL#<installation_id>` | `META` | account id, repo ids, suspended flag |
 | `DELIVERY#<X-GitHub-Delivery>` | — | TTL 7 days, idempotency guard: `status` (`processing` with a 30 s lease, or `done`) and the ledger of what the delivery decided to credit, so a redelivery finishes it. `DELIVERY#body-<sha256>` guards the signed body the same way |
 | `STATE#<nonce>` | — | an OAuth state that has been used (single use), TTL 10 min; the state itself is signed, not stored |
 
 GSI1: `GSI1PK=LOGIN#<login>` for badge lookups.
+
+**Places under the caps.** A linked player's review or inline comment on someone else's PR claims its place before it is scored, and the place, not an earlier read of the PR, decides whether it scores. A redelivery finds its id in the list and keeps its place; a review never counts its own `REVIEW#` record.
+
+**A review and its inline comments** arrive as separate webhooks, handled in parallel. A live review (submitted within 60 s) waits 2 s, then re-reads the inline counts before it is scored. The wait is part of the delivery's 6 s of deliberate waiting. GitHub does not guarantee delivery order, so a comment processed later than that is not counted toward the review.
+
+**Throttling.** The DynamoDB client makes up to 5 tries per call, with backoff, to ride out a short throttle of the 5 write units. It does not solve sustained overload, and a badly throttled delivery can run past the ingest Lambda's 10 s, to be finished by a redelivery.
 
 ---
 

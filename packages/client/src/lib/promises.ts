@@ -14,4 +14,4 @@ export const PROMISES: readonly string[] = [
 ];
 
 /** When the Privacy, Terms and Cookies text last changed. */
-export const LEGAL_UPDATED = '9 November 2026';
+export const LEGAL_UPDATED = '22 December 2026';

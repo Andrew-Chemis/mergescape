@@ -351,16 +351,24 @@ describe('PR facts and reviews', () => {
       deliveryId: 'd-review-2',
     });
     const comment = { reviewerId: 2002002, reviewerIsBot: false };
-    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c1' })).toBe(1);
-    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c2' })).toBe(2);
-    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c1' })).toBe(1);
+    expect(await db.claimPlace(424242, 17, 'inline', { ...comment, deliveryId: 'd-c1' })).toBe(1);
+    expect(await db.claimPlace(424242, 17, 'inline', { ...comment, deliveryId: 'd-c2' })).toBe(2);
+    expect(await db.claimPlace(424242, 17, 'inline', { ...comment, deliveryId: 'd-c1' })).toBe(1);
 
     const bundle = await db.getPR(424242, 17);
-    expect(bundle.reviews.map((r) => [r.reviewerId, r.state])).toEqual([
-      [7, 'COMMENTED'],
-      [2002002, 'APPROVED'],
+    expect(bundle.reviews.map((r) => [r.reviewerId, r.state, r.deliveryId])).toEqual([
+      [7, 'COMMENTED', 'd-review-2'],
+      [2002002, 'APPROVED', 'd-review'],
     ]);
-    expect(bundle.inline).toEqual([{ reviewerId: 2002002, count: 2, counted: ['d-c1', 'd-c2'] }]);
+    expect(bundle.inline).toEqual([
+      {
+        reviewerId: 2002002,
+        count: 2,
+        counted: ['d-c1', 'd-c2'],
+        countedDecisions: [],
+        countedComments: [],
+      },
+    ]);
     expect(fake.snapshot().find((item) => String(item.SK).startsWith('REVIEW#'))).toMatchObject({
       pr_key: 'PR#424242#17',
       reviewer_is_bot: false,
@@ -371,7 +379,7 @@ describe('PR facts and reviews', () => {
   it('gives a reviewer ten ranks per PR, and a counted delivery its own rank again', async () => {
     const { fake, db } = makeDb();
     const claim = (deliveryId: string, reviewerId = 7, number = 17) =>
-      db.claimInline(424242, number, { reviewerId, reviewerIsBot: false, deliveryId });
+      db.claimPlace(424242, number, 'inline', { reviewerId, reviewerIsBot: false, deliveryId });
     for (let rank = 1; rank <= 10; rank += 1) {
       expect(await claim(`d-${rank}`)).toBe(rank);
     }
@@ -390,6 +398,41 @@ describe('PR facts and reviews', () => {
       reviewer_is_bot: false,
       inline_comment_count: 10,
       counted: Array.from({ length: 10 }, (_, i) => `d-${i + 1}`),
+    });
+    auditSchema(fake);
+  });
+
+  it('caps decisions and comment reviews apart, on the record the inline comments use', async () => {
+    const { fake, db } = makeDb();
+    const claim = (list: 'inline' | 'decisions' | 'comments', deliveryId: string) =>
+      db.claimPlace(424242, 17, list, { reviewerId: 7, reviewerIsBot: false, deliveryId });
+    expect(await claim('decisions', 'd-r1')).toBe(1);
+    expect(await claim('decisions', 'd-r2')).toBe(2);
+    expect(await claim('decisions', 'd-r3')).toBeNull();
+    expect(await claim('decisions', 'd-r1')).toBe(1);
+    expect(await claim('comments', 'd-n1')).toBe(1);
+    expect(await claim('comments', 'd-n2')).toBeNull();
+    // A record that only reviews have written to has no inline comments yet.
+    expect((await db.getPR(424242, 17)).inline).toEqual([
+      {
+        reviewerId: 7,
+        count: 0,
+        counted: [],
+        countedDecisions: ['d-r1', 'd-r2'],
+        countedComments: ['d-n1'],
+      },
+    ]);
+    expect(await claim('inline', 'd-c1')).toBe(1);
+    expect(fake.peek('PR#424242#17', 'INLINE#7')).toEqual({
+      PK: 'PR#424242#17',
+      SK: 'INLINE#7',
+      pr_key: 'PR#424242#17',
+      reviewer_id: 7,
+      reviewer_is_bot: false,
+      inline_comment_count: 1,
+      counted: ['d-c1'],
+      counted_decisions: ['d-r1', 'd-r2'],
+      counted_comments: ['d-n1'],
     });
     auditSchema(fake);
   });
@@ -1088,8 +1131,10 @@ describe('schema guard', () => {
         'state',
         'submitted_at',
         'inline_comment_count',
-        // Bookkeeping, not a fact: the deliveries counted on a reviewer's inline record.
+        // Bookkeeping, not facts: the deliveries counted on a reviewer's record, under each cap.
         'counted',
+        'counted_decisions',
+        'counted_comments',
       ].sort(),
     );
     for (const forbidden of [

@@ -6,11 +6,13 @@
  * The races are real ones, made repeatable: every DynamoDB call takes a small random time, and both that
  * latency and the retry jitter come from a seeded generator on fake timers.
  */
-import { CAPS, DAY_MS, mulberry32 } from '@mergescape/shared';
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { CAPS, charmDefinition, DAY_MS, makeCharm, mulberry32 } from '@mergescape/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { REVIEW_SETTLE_MS } from '../src/ingest';
 import { makeIngestHarness, PLAYERS, START } from './harness';
 import type { Harness } from './harness';
-import { auditSchema } from './support';
+import { auditSchema, TABLE_NAME } from './support';
 import { fixtureDelivery, PR_NUMBER, REPO_ID, REVIEWER_ID } from './webhooks';
 
 afterEach(() => {
@@ -246,5 +248,187 @@ describe('a redelivery of an inline comment that died after its claim', () => {
     expect((await h.db.getPR(REPO_ID, PR_NUMBER)).inline).toMatchObject([
       { reviewerId: REVIEWER_ID, count: 10 },
     ]);
+  });
+});
+
+const commentReview = (): Delivery => fixtureDelivery('pull_request_review.commented');
+const approval = (): Delivery => approvalOf(PR_NUMBER);
+const changesRequest = (): Delivery => fixtureDelivery('pull_request_review.changes_requested');
+
+describe('reviews of one PR by one person, processed at the same instant', () => {
+  it.each([1, 2, 3])(
+    'scores two decisions and one comment review, however many arrive (seed %i)',
+    async (seed) => {
+      const deliveries = () => [
+        approval(),
+        approval(),
+        changesRequest(),
+        approval(),
+        commentReview(),
+        commentReview(),
+        commentReview(),
+      ];
+      const h = await reviewerHarness();
+      expect(await burst(h, deliveries(), seed)).toEqual(new Array<number>(7).fill(200));
+      expect(h.logs).toEqual([]);
+
+      const got = await outcome(h);
+      const states = got.rows.map((row) => row.reviewState);
+      expect(states.filter((state) => state === 'COMMENTED')).toHaveLength(
+        CAPS.commentReviewsPerPrPerReviewer,
+      );
+      expect(states.filter((state) => state !== 'COMMENTED')).toHaveLength(
+        CAPS.decisionReviewsPerPrPerReviewer,
+      );
+      expect(got.profile?.xp).toBe(got.rows.reduce((sum, row) => sum + row.xp, 0));
+      // Every review is recorded, scoring or not.
+      expect((await h.db.getPR(REPO_ID, PR_NUMBER)).reviews).toHaveLength(7);
+      auditSchema(h.fake);
+    },
+  );
+});
+
+describe('a redelivery of a review that died after its record was written', () => {
+  it.each([
+    ['a comment review', [], commentReview],
+    ['the second decision', [approval], changesRequest],
+  ] as const)('scores %s without counting itself', async (_name, before, last) => {
+    const sequential = await reviewerHarness();
+    await inTurn(sequential, [...before.map((make) => make()), last()]);
+    const expected = await outcome(sequential);
+
+    const h = await reviewerHarness();
+    await inTurn(
+      h,
+      before.map((make) => make()),
+    );
+    const died = last();
+    await dieBeforeLedger(h, died);
+    expect((await h.db.getPR(REPO_ID, PR_NUMBER)).reviews).toHaveLength(before.length + 1);
+    await inTurn(h, [died, died]);
+
+    const got = await outcome(h);
+    expect(got.rows).toHaveLength(before.length + 1);
+    expect(got.profile?.xp).toBe(expected.profile?.xp);
+    expect(got.profile?.gold).toBe(expected.profile?.gold);
+    expect(got.profile?.satchel).toEqual(expected.profile?.satchel);
+    expect(got.profile?.featCounters).toEqual(expected.profile?.featCounters);
+  });
+
+  it('keeps the place it claimed, though the cap has filled up since', async () => {
+    const h = await reviewerHarness();
+    const died = approval();
+    await dieBeforeLedger(h, died);
+    // The second place, then one that finds the cap full.
+    await inTurn(h, [approval(), approval()]);
+    expect((await outcome(h)).rows).toHaveLength(1);
+
+    await inTurn(h, [died]);
+    expect((await outcome(h)).rows).toHaveLength(CAPS.decisionReviewsPerPrPerReviewer);
+  });
+});
+
+/** A player with the Rubber Duck: extra Power on a review that comes with 3 or more inline comments. */
+async function duckHarness(): Promise<Harness> {
+  const h = makeIngestHarness({ reviewSettleMs: REVIEW_SETTLE_MS });
+  await h.signIn(PLAYERS.reviewer);
+  const profile = await h.db.getProfile(REVIEWER_ID, true);
+  const duck = charmDefinition('rubber-duck') as NonNullable<ReturnType<typeof charmDefinition>>;
+  await h.db.saveProfile(REVIEWER_ID, profile?.version ?? 0, { charms: [makeCharm(duck)] });
+  return h;
+}
+
+/** An approval submitted `ago` milliseconds before the harness's clock. */
+const submitted = (ago: number): Delivery =>
+  fixtureDelivery('pull_request_review.approved', (payload) => {
+    (payload.review as Record<string, unknown>).submitted_at = new Date(START - ago)
+      .toISOString()
+      .replace('.000Z', 'Z');
+  });
+
+const reviewRow = async (h: Harness) =>
+  (await outcome(h)).rows.find((row) => row.kind === 'review_submitted');
+
+const expectFiveComments = async (h: Harness): Promise<void> => {
+  const row = await reviewRow(h);
+  expect(row?.inlineComments).toBe(5);
+  expect(JSON.stringify(row?.breakdown)).toContain('Rubber Duck');
+};
+
+const fiveComments = (): Delivery[] => Array.from({ length: 5 }, comment);
+
+/** Start a delivery on fake timers and say whether it finishes without any time passing. */
+async function finishesAtOnce(h: Harness, delivery: Delivery): Promise<boolean> {
+  vi.useFakeTimers();
+  let done = false;
+  const response = h.handler(delivery).then((result) => {
+    done = true;
+    return result;
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  const atOnce = done;
+  await vi.runAllTimersAsync();
+  expect((await response).statusCode).toBe(200);
+  vi.useRealTimers();
+  return atOnce;
+}
+
+describe('a review processed before its inline comments', () => {
+  it.each([1, 2, 3])('counts comments delivered at the same time (seed %i)', async (seed) => {
+    const h = await duckHarness();
+    expect(await burst(h, [submitted(1_000), ...fiveComments()], seed)).toEqual(
+      new Array<number>(6).fill(200),
+    );
+    expect(h.logs).toEqual([]);
+    await expectFiveComments(h);
+    auditSchema(h.fake);
+  });
+
+  it('counts comments delivered after it, within the settle time', async () => {
+    const h = await duckHarness();
+    vi.useFakeTimers();
+    const review = h.handler(submitted(1_000));
+    await vi.advanceTimersByTimeAsync(REVIEW_SETTLE_MS / 2);
+    const comments = Promise.all(fiveComments().map((delivery) => h.handler(delivery)));
+    await vi.runAllTimersAsync();
+    expect((await review).statusCode).toBe(200);
+    await comments;
+    vi.useRealTimers();
+    await expectFiveComments(h);
+  });
+
+  it('does not wait for a review submitted long ago, and still reads its comments', async () => {
+    const h = await duckHarness();
+    await inTurn(h, fiveComments());
+    expect(await finishesAtOnce(h, submitted(60_001))).toBe(true);
+    await expectFiveComments(h);
+  });
+
+  it('adds up the comments that v1 stored one record each', async () => {
+    const h = await duckHarness();
+    for (let i = 0; i < 5; i += 1) {
+      await h.fake.send(
+        new PutCommand({
+          TableName: TABLE_NAME,
+          Item: {
+            PK: `PR#${REPO_ID}#${PR_NUMBER}`,
+            SK: `INLINE#${REVIEWER_ID}#v1-${i}`,
+            pr_key: `PR#${REPO_ID}#${PR_NUMBER}`,
+            reviewer_id: REVIEWER_ID,
+            reviewer_is_bot: false,
+            inline_comment_count: 1,
+          },
+        }),
+      );
+    }
+    expect((await h.handler(submitted(60_001))).statusCode).toBe(200);
+    await expectFiveComments(h);
+  });
+
+  it('waits for a review submitted just now, but not once the inline list is full', async () => {
+    const h = await duckHarness();
+    expect(await finishesAtOnce(h, submitted(60_000))).toBe(false);
+    await inTurn(h, Array.from({ length: CAPS.inlineCommentsPerPrPerReviewer }, comment));
+    expect(await finishesAtOnce(h, submitted(1_000))).toBe(true);
   });
 });

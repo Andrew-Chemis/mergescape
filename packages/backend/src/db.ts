@@ -342,14 +342,48 @@ export interface ReviewItem {
   reviewerIsBot: boolean;
   state: ReviewState;
   submittedAt: string;
+  /** The delivery that recorded it (the end of its sort key). */
+  deliveryId: string;
 }
 
-/** A reviewer's counted inline comments on the PR, one record per reviewer; feeds the cap. */
+/**
+ * A reviewer's record on the PR, one per reviewer: the deliveries that hold a place under each of the caps.
+ * In each list a delivery's place is its rank.
+ */
 export interface InlineItem {
   reviewerId: number;
+  /** Inline comments counted. */
   count: number;
-  /** The delivery ids counted, in order: a delivery's place in the list is its rank. */
+  /** The delivery ids of the inline comments counted, in order. */
   counted: string[];
+  /** The delivery ids of the approvals and change requests that hold a scoring place, in order. */
+  countedDecisions: string[];
+  /** The same for comment-only reviews. */
+  countedComments: string[];
+}
+
+/** The capped lists on a reviewer's record: where each is stored and read, and how many places it has. */
+export const CLAIM_LISTS = {
+  inline: { attribute: 'counted', field: 'counted', cap: CAPS.inlineCommentsPerPrPerReviewer },
+  decisions: {
+    attribute: 'counted_decisions',
+    field: 'countedDecisions',
+    cap: CAPS.decisionReviewsPerPrPerReviewer,
+  },
+  comments: {
+    attribute: 'counted_comments',
+    field: 'countedComments',
+    cap: CAPS.commentReviewsPerPrPerReviewer,
+  },
+} as const;
+
+export type ClaimList = keyof typeof CLAIM_LISTS;
+
+/** Who claims a place, and for which delivery. */
+export interface PlaceClaim {
+  reviewerId: number;
+  reviewerIsBot: boolean;
+  deliveryId: string;
 }
 
 /** Everything stored under one `PR#<repo>#<number>` partition. */
@@ -1475,6 +1509,7 @@ export class Db {
             reviewerIsBot: bool(item, 'reviewer_is_bot', false),
             state,
             submittedAt: str(item, 'submitted_at') ?? '',
+            deliveryId: sk.slice(sk.lastIndexOf('#') + 1),
           });
         }
       } else if (sk.startsWith(INLINE_SK_PREFIX)) {
@@ -1482,6 +1517,8 @@ export class Db {
           reviewerId: num(item, 'reviewer_id', 0),
           count: num(item, 'inline_comment_count', 0),
           counted: stringList(item.counted),
+          countedDecisions: stringList(item.counted_decisions),
+          countedComments: stringList(item.counted_comments),
         });
       }
     }
@@ -1596,11 +1633,7 @@ export class Db {
   }
 
   /** Record a human review. Idempotent: the key holds the delivery id. */
-  async putReview(
-    repoId: number,
-    number: number,
-    review: ReviewItem & { deliveryId: string },
-  ): Promise<void> {
+  async putReview(repoId: number, number: number, review: ReviewItem): Promise<void> {
     const key = reviewKey(repoId, number, review.submittedAt, review.reviewerId, review.deliveryId);
     await this.put('REVIEW', key, {
       pr_key: prPk(repoId, number),
@@ -1612,21 +1645,24 @@ export class Db {
   }
 
   /**
-   * Claim one of a reviewer's scoring inline comments on a PR (`CAPS.inlineCommentsPerPrPerReviewer`). The
-   * reviewer has one record per PR, and one conditional update appends the delivery id to its `counted` list
-   * and adds to its count only while the list has room and does not hold the id. Comments of one review
-   * arrive together, so the cap is decided here and not from an earlier read of the PR.
+   * Claim one of the places under a per-reviewer cap on a PR (`CLAIM_LISTS`). The reviewer has one record per
+   * PR, and one conditional update appends the delivery id to the list (and, for an inline comment, adds to
+   * the count) only while the list has room and does not hold the id. Deliveries of one reviewer can arrive
+   * together, so the cap is decided here and not from an earlier read of the PR. Whichever claim comes first
+   * creates the record, so an inline comment may find one that only reviews have written to.
    *
-   * @returns the comment's 1-based rank among this reviewer's counted comments on the PR (the same rank when
-   *   the delivery is processed again), or null when the cap was already full
+   * @returns the delivery's 1-based rank in the list (the same rank when the delivery is processed again),
+   *   or null when the cap was already full
    */
-  async claimInline(
+  async claimPlace(
     repoId: number,
     number: number,
-    inline: { reviewerId: number; reviewerIsBot: boolean; deliveryId: string },
+    list: ClaimList,
+    claim: PlaceClaim,
   ): Promise<number | null> {
-    const key = inlineKey(repoId, number, inline.reviewerId);
-    const id = assertToken(inline.deliveryId, 'delivery id');
+    const key = inlineKey(repoId, number, claim.reviewerId);
+    const id = assertToken(claim.deliveryId, 'delivery id');
+    const { attribute, cap } = CLAIM_LISTS[list];
     const claimed = await this.claimed(() =>
       this.update(
         'REVIEW',
@@ -1634,22 +1670,22 @@ export class Db {
         {
           set: {
             pr_key: prPk(repoId, number),
-            reviewer_id: inline.reviewerId,
-            reviewer_is_bot: inline.reviewerIsBot,
+            reviewer_id: claim.reviewerId,
+            reviewer_is_bot: claim.reviewerIsBot,
           },
-          add: { inline_comment_count: 1 },
-          append: { counted: [id] },
+          ...(list === 'inline' ? { add: { inline_comment_count: 1 } } : {}),
+          append: { [attribute]: [id] },
         },
         {
           expression: 'attribute_not_exists(#c0) OR (size(#c0) < :c0 AND NOT contains(#c0, :c1))',
-          names: { '#c0': 'counted' },
-          values: { ':c0': CAPS.inlineCommentsPerPrPerReviewer, ':c1': id },
+          names: { '#c0': attribute },
+          values: { ':c0': cap, ':c1': id },
         },
       ),
     );
-    // Refused: either this delivery is already counted (it keeps its rank) or the cap is full.
+    // Refused: either this delivery is already in the list (it keeps its rank) or the cap is full.
     const item = claimed ?? (await this.getItem(key, true));
-    const at = stringList(item?.counted).indexOf(id);
+    const at = stringList(item?.[attribute]).indexOf(id);
     return at === -1 ? null : at + 1;
   }
 

@@ -132,6 +132,7 @@ export function makeGame(): Game {
     now: () => clock.now,
     newSeed,
     rollSeed,
+    reviewSettleMs: 0,
   });
   const api = createApiHandler({
     db,

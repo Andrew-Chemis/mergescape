@@ -49,7 +49,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 #### Acceptance Criteria
 
 1. THE system SHALL persist for a PR only: installation_id, repo_id, repo_private, pr_number, author_id, opened_at, merged_at or closed_at, merged, merged_by_id, additions, deletions, changed_files, commits, review_round_count, sync_count, draft, base_ref_is_default.
-2. THE system SHALL persist for a review only: pr_key, reviewer_id, reviewer_is_bot, state, submitted_at, inline_comment_count, counted (delivery ids only: the deliveries counted into inline_comment_count, so a redelivery is not counted twice); per-reviewer caps SHALL be derived from these records rather than stored.
+2. THE system SHALL persist for a review only: pr_key, reviewer_id, reviewer_is_bot, state, submitted_at, inline_comment_count, and the delivery id lists counted (the inline comments counted into inline_comment_count), counted_decisions (the approvals and change requests that hold a scoring place) and counted_comments (the same for comment-only reviews). The lists hold delivery ids only and are what the per-reviewer caps are held with (Requirement 4.12).
 3. THE system SHALL NOT persist PR titles, bodies, comment text, file paths, diffs, or names of private repositories.
 4. WHEN the owner views a private repository's events THEN the client SHALL fetch the display name live from GitHub and SHALL NOT cache it server-side.
 5. THE test suite SHALL include a schema test that fails when any attribute outside the allowed set is written to a `PR#` or `EVT#` item.
@@ -72,6 +72,8 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 9. WHEN the worked examples in design.md §4.5 are run THEN the scorer SHALL reproduce them exactly.
 10. THE shared package SHALL have ≥95% line coverage and 100% branch coverage on the scorer.
 11. WHEN an event is scored THEN the scorer SHALL also emit the supplies drop for that event per game-design.md §6.1, independent of Power.
+12. THE ingest service SHALL hold the per-reviewer caps of criterion 2 (reviews and inline comments) when deliveries for one PR are processed at the same time, and SHALL give a delivery that is processed again the place it already had, never counting a review against itself.
+13. WHEN a live `review_submitted` (submitted within 60 s of processing) by a linked player on someone else's PR is scored THEN the ingest service SHALL wait 2 s and re-read the PR's inline comment counts before scoring, so that the comments submitted with the review count toward it. A review that is not live SHALL NOT wait. GitHub does not guarantee delivery order: a comment processed later than the settle time is not counted toward that review (it still scores its own points).
 
 ### Requirement 5: Levelling
 

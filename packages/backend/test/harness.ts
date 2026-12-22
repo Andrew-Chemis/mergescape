@@ -33,8 +33,11 @@ export interface Harness {
   signIn(id: number, installations?: number[], login?: string): Promise<void>;
 }
 
-/** The ingest handler over an in-memory table restricted to the ingest role's DynamoDB operations. */
-export function makeIngestHarness(): Harness {
+/**
+ * The ingest handler over an in-memory table restricted to the ingest role's DynamoDB operations. A review
+ * does not wait for its inline comments unless a test asks for it with `reviewSettleMs`.
+ */
+export function makeIngestHarness({ reviewSettleMs = 0 } = {}): Harness {
   const fake = new FakeDynamo({ tableName: TABLE_NAME, allowedOperations: INGEST_ROLE });
   const db = new Db(fake as unknown as DocClient, TABLE_NAME);
   const metrics = createRecordingMetrics();
@@ -59,6 +62,7 @@ export function makeIngestHarness(): Harness {
     log,
     now: () => clock.now,
     newSeed: () => SEED,
+    reviewSettleMs,
   });
   return {
     fake,

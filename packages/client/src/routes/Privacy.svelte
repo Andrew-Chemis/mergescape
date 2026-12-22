@@ -37,7 +37,8 @@
       </li>
       <li>
         <b>Reviews:</b> the reviewer's numeric id, whether they approved, asked for changes or commented,
-        when, and how many inline comments they left.
+        when, how many inline comments they left, and the webhook delivery ids that hold a place under
+        the scoring limits of that pull request.
       </li>
       <li>
         <b>Combat Log rows:</b> when an event happened, its kind, the repository id and pull request number,
