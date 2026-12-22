@@ -45,7 +45,7 @@ Merged PR #412 (+318 / -97, 2 reviewers)
   31,872 XP   → Smithing 24!
 ```
 
-**Idle rhythm.** One tab-open per day is plenty. The weekly run resolves whether or not you watch. Nothing decays. There is no energy, no timers, no streak punishment (streaks only add).
+**Idle rhythm.** One tab-open per day is plenty. The weekly run resolves whether or not you watch. Nothing decays. There is no energy, no timer that expires, no streak punishment (streaks only add).
 
 ---
 
@@ -120,7 +120,7 @@ Therefore an **agentic power user** is modelled as ≈10–15 merged PRs/week, 1
 |---|---|---|---|
 | PR opened (non-draft, to default branch) | 10 | Smithing | Max 5 opens/day earn points; drafts earn on `ready_for_review` |
 | PR merged (yours) | 90 | Smithing | Plus size points below; merged by the credited player (or by a bot on their behalf) with zero other human reviews → ×0.5 ("solo kill"). The credited player is the PR's author, or the human who merged a bot's PR |
-| Size points on merge | `round(40 · log2(1 + (adds+dels)/50))`, cap 120 | Smithing | 50 LoC → 40, 300 → 112, 1000+ → 120 (cap) |
+| Size points on merge | `round(40 · log2(1 + (adds+dels)/50))`, cap 120 | Smithing | 50 LoC → 40, 300 → 112, 350+ → 120 (cap) |
 | Party bonus | +30 per merge | Smithing | ≥1 APPROVED review from a different human account |
 | Review: APPROVED or CHANGES_REQUESTED | 40 | Vigilance | Max 2 scoring reviews per PR per reviewer (re-review counts once) |
 | Review: COMMENTED | 15 | Vigilance | Max 1 per PR per reviewer |
@@ -291,7 +291,7 @@ Design notes:
 
 ### 6.6 Supplies and Expeditions (summary; full rules in game-design.md §6)
 
-Every scored event also drops **supplies** (Ore, Timber, Lore, Ink, Provisions, Flux), independent of Power, banked without cap. The player spends Provisions to send the character on an **expedition** to a region for 4/12/24/48 real hours; on return a seeded loot roll yields materials, gear, Charm packs, rarely pets and uniques. Regions unlock by Renown: Koko Woods (0), Crossroads of Wix (2), Orrl Falls (5), Silverhall (9), Koko Deep Woods (14), Mazu Deep (20), Quu Spire (28), The Garbage Collector (38). Expeditions are the game's only timer and never block scoring.
+Every scored event also drops **supplies** (Ore, Timber, Lore, Ink, Provisions, Flux), independent of Power, banked without cap. The player spends Provisions to send the character on an **expedition** to a region for 4/12/24/48 real hours; on return a seeded loot roll yields materials, gear, Charm packs, rarely pets and uniques. Regions unlock by Renown: Koko Woods (0), Crossroads of Wix (2), Orrl Falls (5), Silverhall (9), Koko Deep Woods (14), Mazu Deep (20), Quu Spire (28), The Garbage Collector (38). Expeditions never block scoring. They are the game's main timer; Forge jobs (6.7) are the optional second one.
 
 ### 6.7 The Forge and gear (summary; full rules in game-design.md §7)
 
@@ -325,7 +325,7 @@ Elites drop gold (25) and a free Charm pack on defeat.
 
 ### 7.2 Your character
 
-A 32×32 pixel sprite in OSRS proportions. Starts in a brown tunic. Visual tiers by character level: 1 Rags → 10 Leather → 30 Iron → 50 Mithril (teal) → 70 Rune (cyan) → 90 Dragon (red) → 99 Trimmed cape. Vocation changes the held item: Smith hammer, Warden shield, Herald scroll, Pilgrim staff.
+A 16×16 pixel sprite in OSRS proportions, drawn at integer scales (Requirement 10.4). Starts in a brown tunic. Visual tiers by character level: 1 Rags → 10 Leather → 30 Iron → 50 Mithril (teal) → 70 Rune (cyan) → 90 Dragon (red) → 99 Trimmed cape. Vocation changes the held item: Smith hammer, Warden shield, Herald scroll, Pilgrim staff.
 
 ### 7.3 Town (home screen) NPCs
 
@@ -359,7 +359,7 @@ A 32×32 pixel sprite in OSRS proportions. Starts in a brown tunic. Visual tiers
 | 4 | **Character** | Progress | D2-style XP bar with exact numbers, 4 skill panels OSRS-style, Vocation, equipped Charms (5 slots), gear tier preview |
 | 5 | **Run Map** | The week | 3-act node map (StS), current node pulsing, boss modifier card, Pledges in play |
 | 6 | **Bestiary** | Collection | Grid of monsters, kill counts, "first seen" |
-| 7 | **Settings** | Trust | Installations list (link to GitHub to add/remove), export JSON, delete character, timezone for Lantern and the Hoodie |
+| 7 | **Settings** | Trust | Installations list (link to GitHub to add/remove), export JSON, delete character, badge visibility, sound, a line explaining that weeks run on UTC |
 | 8 | **Share card / Badge** | Growth | `/badge/<login>.svg` (level, renown, vocation) for READMEs; PNG share card |
 
 Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings), bottom tabs on mobile. Dark mode default (dungeon), light "parchment" mode.
@@ -434,15 +434,15 @@ GSI1: `GSI1PK=LOGIN#<login>` for badge lookups.
 | Forged webhooks | Verify `X-Hub-Signature-256` HMAC with timing-safe compare before parsing; reject if absent. Secret ≥ 32 random bytes in SSM |
 | Replay | `X-GitHub-Delivery` idempotency item with TTL, plus one on the SHA-256 of the signed body (the delivery id is not covered by the signature, so a captured body cannot be replayed under fresh ids). A claim is a 30 s lease, so a timed-out delivery can be redelivered; every credit carries a commit marker, so a redelivery never scores twice |
 | Login CSRF / state replay | The OAuth `state` is an HMAC over a nonce and an expiry (key derived from the JWT key), bound to the browser by an `HttpOnly; Secure; SameSite=Lax` `__Host-` cookie, and recorded as used once GitHub has accepted the code. `/auth/login` writes nothing, so it cannot be used to exhaust the table's write capacity |
-| XP farming via fake repos | Opens capped/day; merges require a real merge event; solo merges ×0.5; the Two-Pizza Boss zeroes them; **leaderboards are out of v1** so there's no incentive to cheat yourself |
+| XP farming via fake repos | Opens capped/day; merges require a real merge event; solo merges ×0.5; the Two-Pizza Boss multiplies them by 0.25; **leaderboards are out of v1** so there's no incentive to cheat yourself |
 | Bot inflation | `type: Bot` and `[bot]` logins excluded as actors; agent PRs merged by *you* still count as your merge (that's the point) |
 | Token theft | No GitHub tokens are stored for users at all. The App private key lives in SSM, read at cold start, never logged. Installation tokens (backfill only) are minted on demand and discarded |
 | Session theft | JWT HS256, 7-day expiry, bearer header, `aud`/`iss` checked; key in SSM, rotatable. Blast radius of a stolen token: read your own game state, pick a reward |
 | XSS | SPA renders only our own data; the only user-supplied strings are GitHub logins (escaped); CSP `default-src 'self'` on Pages, no inline scripts |
 | CORS | `api` allows only the Pages origin via Function URL CORS config, plus an explicit check in code |
 | Data exposure | Private repo names never persisted; profiles private by default; badge exposes level, renown, vocation only; full JSON export and one-click delete |
-| AWS account compromise | OIDC from GitHub Actions, least-privilege IAM per Lambda (ingest: PutItem/GetItem on one table; api: + Query), no root keys, MFA, $1 budget alarm |
-| Dependency supply chain | `npm ci` with lockfile, Dependabot, Lambda bundled with esbuild to a single file, no runtime `npm install` |
+| AWS account compromise | OIDC from GitHub Actions, least-privilege IAM per Lambda (Requirement 12.2: ingest gets PutItem, GetItem, UpdateItem and Query on one table; api adds DeleteItem, BatchWriteItem and Scan on GSI1 only), no root keys, MFA, $1 budget alarm |
+| Dependency supply chain | `pnpm install --frozen-lockfile`, Dependabot, Lambda bundled with esbuild to a single file, no install at runtime |
 | Abuse of Function URL | ingest rejects payloads > 256 KB; reserved concurrency 40 on `ingest`, 5 on `api`, so a flood costs nothing but dropped requests |
 
 **Plain-words promise on the landing page:** *We never read your code. We store counts and timestamps. You can export or delete everything in one click. The App can't write to GitHub.*
@@ -531,7 +531,7 @@ Notes:
 
 1. Non-default-branch PRs at 50% or 100%? Stacked-diff workflows argue for 100%; farming argues for 50%. Start 50%, revisit with data.
 2. Per-skill Zone exponent (so Oratory can't carry a level)? Not for v1.
-3. Local-time features (Lantern, hidden time Feats) need a timezone setting; default to the browser's on first login.
+3. The hidden local-time Feats (Night Owl, Friday Deploy) need a timezone setting, which is deferred; until it exists nothing writes the player's offset. Lantern uses the UTC day and needs none.
 
 ---
 

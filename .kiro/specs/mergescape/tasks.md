@@ -4,7 +4,7 @@ Read `requirements.md`, `game-design.md`, `design.md` and `research.md` in this 
 
 Conventions for the implementer:
 - TypeScript strict, pnpm workspace, vitest. No `any`. No new runtime dependency without a one-line justification in the PR.
-- Every task ends with its tests green and `pnpm lint && pnpm build` green.
+- Every task ends with `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` green, as in CI.
 - Never persist a field outside Requirement 3.1–3.2. Never log a webhook payload.
 - Game constants live in `packages/shared/src/constants.ts` only.
 - Commit per task with the task number in the subject, e.g. `feat(shared): 3. scorer core (R4)`.

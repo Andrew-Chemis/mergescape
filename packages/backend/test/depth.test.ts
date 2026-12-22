@@ -1234,7 +1234,7 @@ describe('POST /gear/equip', () => {
       status: 409,
       body: { error: 'already_equipped' },
     });
-    // Silver needs level 30 (or Silverhall at Renown 16).
+    // Silver needs level 30 (or Silverhall at Renown 9).
     expect(await equip({ pieceId: 'plate-1' })).toEqual({
       status: 409,
       body: { error: 'tier_locked' },
