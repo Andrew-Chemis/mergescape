@@ -26,8 +26,8 @@ export interface Settings {
   readonly accountId: string | undefined;
   readonly region: string;
   /**
-   * Reserve concurrency for the two functions (10 for `ingest`, 5 for `api`), which caps a request flood.
-   * Lambda keeps 100 executions unreserved, so this needs an account quota of at least 115: a new account
+   * Reserve concurrency for the two functions (40 for `ingest`, 5 for `api`), which caps a request flood.
+   * Lambda keeps 100 executions unreserved, so this needs an account quota of at least 145: a new account
    * at the quota of 10 cannot deploy with it on. `deploy.yml` passes the RESERVED_CONCURRENCY variable.
    */
   readonly reservedConcurrency: boolean;

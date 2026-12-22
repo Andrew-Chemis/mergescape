@@ -1,4 +1,11 @@
-import { deriveSeed, mulberry32, pledgeCard, PLEDGES, shuffle, SHOP } from '@mergescape/shared';
+import {
+  deriveSeed,
+  mulberry32,
+  PACK_PLEDGES,
+  pledgeCard,
+  shuffle,
+  SHOP,
+} from '@mergescape/shared';
 import type { Pledge, RunState } from '@mergescape/shared';
 
 /**
@@ -7,7 +14,7 @@ import type { Pledge, RunState } from '@mergescape/shared';
  * they are the same on every read and do not change when later acts clear.
  */
 export function freePackOptions(run: RunState): Pledge[] {
-  return shuffle(PLEDGES, mulberry32(deriveSeed(run.shopSeed, 'free-pack')))
+  return shuffle(PACK_PLEDGES, mulberry32(deriveSeed(run.shopSeed, 'free-pack')))
     .slice(0, SHOP.packOptions)
     .map((definition) => pledgeCard(definition));
 }

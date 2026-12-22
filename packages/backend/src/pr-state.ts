@@ -5,7 +5,7 @@ import type { PRBundle } from './db';
 /**
  * The scorer's view of a PR, rebuilt from the stored records (Requirement 3.2: per-reviewer caps are
  * derived from the review records, not stored). Decisions and comment reviews are counted from the
- * `REVIEW#` records, inline comments are summed from the `INLINE#` records. Bot reviews are never
+ * `REVIEW#` records, inline comments are read from each reviewer's `INLINE#` record. Bot reviews are never
  * recorded; they are filtered here as well in case an old record exists.
  *
  * @param bundle everything stored for the PR (an empty bundle for an unseen PR)

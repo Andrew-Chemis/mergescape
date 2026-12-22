@@ -41,16 +41,10 @@ import type {
 } from '../types';
 import { DAY0_SENT_MINUTES_AGO, fixtureDepth } from './depth';
 import { DAY0_ROW, FINAL_SKILL_XP, FINAL_XP, RAW_LOG } from './raw-log';
+import type { FixtureVariant } from './variants';
 
-export type FixtureVariant = 'active' | 'monday' | 'noevents' | 'noinstall' | 'day0';
-
-export const FIXTURE_VARIANTS: readonly FixtureVariant[] = [
-  'active',
-  'monday',
-  'noevents',
-  'noinstall',
-  'day0',
-];
+export { FIXTURE_VARIANTS } from './variants';
+export type { FixtureVariant } from './variants';
 
 /** Rows per page in the fixture log, small enough that the fixture spans two pages. */
 export const FIXTURE_PAGE_SIZE = 8;
@@ -159,11 +153,11 @@ const PACK_CHARM_IDS = ['lantern', 'second-pair-of-eyes', 'grey-beard', 'jesters
 /** The three cards a pack of this kind shows, for the fixture's shelf and its re-rolls. */
 export function fixturePackOptions(kind: PackKind, seed = 0): ShopOption[] {
   if (kind === 'pledge') {
-    const ids = PLEDGES.map((pledge) => pledge.id);
-    return [0, 1, 2].map((i) => ({
-      kind: 'pledge' as const,
-      pledge: fixturePledge(ids[(seed + i * 2 + 4) % ids.length] as string),
-    }));
+    return [0, 1, 2].map((i) => {
+      const card = PLEDGES[(seed + i * 2 + 4) % PLEDGES.length] as (typeof PLEDGES)[number];
+      // As in the game, no pack offers an upgraded card: the card it upgrades stands in for it.
+      return { kind: 'pledge' as const, pledge: fixturePledge(card.upgradeOf ?? card.id) };
+    });
   }
   if (kind === 'charm') {
     return [0, 1, 2].map((i) => ({

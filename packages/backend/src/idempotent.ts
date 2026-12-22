@@ -48,7 +48,7 @@ import { playerWithRun } from '@mergescape/shared';
 import type { PlayerState } from '@mergescape/shared';
 import type { Db, ProfilePatch, WeekFields, WeekItem, WeekPatch } from './db';
 import type { Logger } from './log';
-import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
+import { AGAIN, DEFAULT_BUDGET, RETRY, versionedWrite, withVersionRetry } from './optimistic';
 import { runWithScorerState, toPlayerState } from './player';
 import {
   applyFields,
@@ -267,32 +267,43 @@ async function writeProfile<P extends object>(
   let applied = current.profile.appliedRequests;
   let from = current.player;
   let final = planned;
-  const written = await withVersionRetry<Written<P> | Refusal>(async () => {
-    const patch: ProfilePatch = {
-      ...spec.profilePatch(from, final.player),
-      appliedRequests: [...applied, requestId].slice(-MAX_APPLIED_REQUESTS),
-    };
-    if (await versionedWrite(() => ctx.db.saveProfile(userId, expected, patch))) {
-      return { final, wrote: true };
-    }
-    const fresh = await ctx.db.getProfile(userId, true);
-    if (!fresh) {
-      return NO_PROFILE;
-    }
-    if (fresh.appliedRequests.includes(requestId)) {
-      return { final, wrote: false, replay: true };
-    }
-    const player = playerWithRun(toPlayerState(fresh), runWithScorerState(current.run, fresh));
-    const again = spec.plan(player, current);
-    if (!again.ok) {
-      return { status: again.status, error: again.error };
-    }
-    expected = fresh.version;
-    applied = fresh.appliedRequests;
-    from = player;
-    final = again;
-    return RETRY;
-  });
+  let stale = false;
+  // A lost write costs two tries: after the wait, one reads the profile again and plans on it, and the next
+  // writes at once, so nothing waits between a fresh read and the write that depends on it.
+  const written = await withVersionRetry<Written<P> | Refusal>(
+    async () => {
+      if (stale) {
+        const fresh = await ctx.db.getProfile(userId, true);
+        if (!fresh) {
+          return NO_PROFILE;
+        }
+        if (fresh.appliedRequests.includes(requestId)) {
+          return { final, wrote: false, replay: true };
+        }
+        const player = playerWithRun(toPlayerState(fresh), runWithScorerState(current.run, fresh));
+        const again = spec.plan(player, current);
+        if (!again.ok) {
+          return { status: again.status, error: again.error };
+        }
+        expected = fresh.version;
+        applied = fresh.appliedRequests;
+        from = player;
+        final = again;
+        stale = false;
+        return AGAIN;
+      }
+      const patch: ProfilePatch = {
+        ...spec.profilePatch(from, final.player),
+        appliedRequests: [...applied, requestId].slice(-MAX_APPLIED_REQUESTS),
+      };
+      if (await versionedWrite(() => ctx.db.saveProfile(userId, expected, patch))) {
+        return { final, wrote: true };
+      }
+      stale = true;
+      return RETRY;
+    },
+    { ...DEFAULT_BUDGET, attempts: 2 * DEFAULT_BUDGET.attempts },
+  );
   return written === RETRY ? CONFLICT : written;
 }
 

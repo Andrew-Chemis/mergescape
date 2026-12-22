@@ -13,7 +13,8 @@ import { applyFeatEvaluation, recordWorldEvent } from '@mergescape/shared';
 import type { FeatEvaluation, FeatUnlock, PlayerState, WorldEvent } from '@mergescape/shared';
 import { VersionConflictError } from './db';
 import type { Db } from './db';
-import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
+import { RETRY, SCORING_BUDGET, versionedWrite, withVersionRetry } from './optimistic';
+import type { RetryClock } from './optimistic';
 import { depthPatch, toPlayerState } from './player';
 
 /**
@@ -54,6 +55,7 @@ export async function writeFeats(
  * Apply a world event (a Boss clear) to a stored profile: update the counters it feeds, unlock the Feats
  * it reaches, and write all of it under the profile's version, re-reading when another writer got there
  * first. The event is read against the profile AFTER the change it reports (the Renown already raised).
+ * It competes with a burst of scoring writes on that profile, so it gets their retry budget.
  * Returns the Feats that unlocked, after their `FEAT#` records are written.
  */
 export async function settleWorld(
@@ -62,24 +64,29 @@ export async function settleWorld(
   world: WorldEvent,
   nowMs: number,
   source: string,
+  waits?: RetryClock,
 ): Promise<FeatUnlock[]> {
-  const unlocked = await withVersionRetry<FeatUnlock[]>(async () => {
-    const profile = await db.getProfile(userId, true);
-    if (!profile) {
-      return [];
-    }
-    const player = toPlayerState(profile);
-    const settled = applyFeats(player, recordWorldEvent(player, world, nowMs), nowMs);
-    const patch = depthPatch(player, settled.player);
-    if (Object.keys(patch).length === 0) {
-      return [];
-    }
-    if (!(await versionedWrite(() => db.saveProfile(userId, profile.version, patch)))) {
-      return RETRY;
-    }
-    await writeFeats(db, userId, settled.unlocked, nowMs, source);
-    return settled.unlocked;
-  });
+  const unlocked = await withVersionRetry<FeatUnlock[]>(
+    async () => {
+      const profile = await db.getProfile(userId, true);
+      if (!profile) {
+        return [];
+      }
+      const player = toPlayerState(profile);
+      const settled = applyFeats(player, recordWorldEvent(player, world, nowMs), nowMs);
+      const patch = depthPatch(player, settled.player);
+      if (Object.keys(patch).length === 0) {
+        return [];
+      }
+      if (!(await versionedWrite(() => db.saveProfile(userId, profile.version, patch)))) {
+        return RETRY;
+      }
+      await writeFeats(db, userId, settled.unlocked, nowMs, source);
+      return settled.unlocked;
+    },
+    SCORING_BUDGET,
+    waits,
+  );
   if (unlocked === RETRY) {
     throw new VersionConflictError();
   }

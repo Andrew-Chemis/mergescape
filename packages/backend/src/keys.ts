@@ -36,6 +36,11 @@ export function assertInstant(value: string, what: string): string {
   return value;
 }
 
+/** Sort-key prefixes of the Combat Log rows and of the two kinds of review record. */
+export const EVENT_SK_PREFIX = 'EVT#';
+export const REVIEW_SK_PREFIX = 'REVIEW#';
+export const INLINE_SK_PREFIX = 'INLINE#';
+
 /** Partition-key prefix of every item a player owns. */
 export const USER_PK_PREFIX = 'USER#';
 
@@ -60,7 +65,7 @@ export const profileKey = (userId: number): Key => ({ PK: userPk(userId), SK: 'P
 
 export const eventKey = (userId: number, ts: string, deliveryId: string): Key => ({
   PK: userPk(userId),
-  SK: `EVT#${assertInstant(ts, 'event timestamp')}#${assertToken(deliveryId, 'delivery id')}`,
+  SK: `${EVENT_SK_PREFIX}${assertInstant(ts, 'event timestamp')}#${assertToken(deliveryId, 'delivery id')}`,
 });
 
 export const weekKeyOf = (userId: number, weekKey: string): Key => ({
@@ -99,17 +104,13 @@ export const reviewKey = (
   deliveryId: string,
 ): Key => ({
   PK: prPk(repoId, number),
-  SK: `REVIEW#${assertInstant(submittedAt, 'review time')}#${assertId(reviewerId, 'reviewer id')}#${assertToken(deliveryId, 'delivery id')}`,
+  SK: `${REVIEW_SK_PREFIX}${assertInstant(submittedAt, 'review time')}#${assertId(reviewerId, 'reviewer id')}#${assertToken(deliveryId, 'delivery id')}`,
 });
 
-export const inlineKey = (
-  repoId: number,
-  number: number,
-  reviewerId: number,
-  deliveryId: string,
-): Key => ({
+/** One reviewer's inline comments on a PR: a single item, so one conditional write enforces their cap. */
+export const inlineKey = (repoId: number, number: number, reviewerId: number): Key => ({
   PK: prPk(repoId, number),
-  SK: `INLINE#${assertId(reviewerId, 'reviewer id')}#${assertToken(deliveryId, 'delivery id')}`,
+  SK: `${INLINE_SK_PREFIX}${assertId(reviewerId, 'reviewer id')}`,
 });
 
 export const installKey = (installationId: number): Key => ({
@@ -126,7 +127,3 @@ export const stateKey = (nonce: string): Key => ({
   PK: `STATE#${assertToken(nonce, 'state nonce')}`,
   SK: 'META',
 });
-
-export const EVENT_SK_PREFIX = 'EVT#';
-export const REVIEW_SK_PREFIX = 'REVIEW#';
-export const INLINE_SK_PREFIX = 'INLINE#';

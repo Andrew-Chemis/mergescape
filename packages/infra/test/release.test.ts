@@ -181,11 +181,11 @@ describe('README.md (Requirement 18.4 and the self-hosting guide)', () => {
       (budget) => (budget['Budget'] as { BudgetLimit: { Amount: number } }).BudgetLimit.Amount,
     );
     expect(amounts.sort((a, b) => a - b)).toEqual([1, 10]);
-    expect(readme).toContain('reserved concurrency (10 for `ingest`, 5 for `api`)');
+    expect(readme).toContain('reserved concurrency (40 for `ingest`, 5 for `api`)');
     const concurrency = resourcesOf('AWS::Lambda::Function').map(
       (fn) => fn['ReservedConcurrentExecutions'],
     );
-    expect(concurrency.sort()).toEqual([10, 5].sort());
+    expect(concurrency.sort()).toEqual([40, 5].sort());
   });
 
   it('documents the thresholds CI enforces', () => {
