@@ -57,6 +57,8 @@ The two placeholders in `cdk.json` exist so that `cdk synth` and the tests run w
 
 ## Secrets: run once per account and region
 
+**The short way.** `node tools/github-app/create.mjs`, run with AWS credentials for the stack's account after the first deploy, registers the GitHub App through GitHub's manifest flow with the live webhook and callback URLs and stores all five parameters without showing them. It opens one page on `localhost:8787`; press its button and confirm on GitHub. It then sets `APP_SLUG`. The rest of this section is the manual way.
+
 Store the five parameters (App private key, webhook secret, client id, client secret, JWT key) as SecureString parameters under the prefix you deploy with (`ssmPrefix`, default `/mergescape`), in the account and region of the stack. They are put by hand with the landing zone's Admin entitlement for the Mergescape account (sign in with `aws login`; it is not an Identity Center permission set), because no pipeline may hold them. The functions read them at cold start and re-read the JWT key every 15 minutes, so rotating needs no redeploy: repeat the command with `--overwrite`.
 
 ```sh
