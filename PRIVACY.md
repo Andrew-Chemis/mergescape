@@ -6,11 +6,11 @@ Mergescape is a free, open-source, single-player browser game run by an individu
 
 ## In plain words
 
-- We never read your code. No file contents, diffs, titles or comment text, ever.
+- We never read your code. Titles, comment text and diffs can arrive with GitHub's notifications; we drop them before anything is saved.
 - We store counts and timestamps only.
 - You can export or delete everything in one click.
 - The App can't write to GitHub.
-- Activity from people who haven't signed in is discarded.
+- Activity from people who haven't signed in is discarded. The one trace is their numeric id on a pull request that a player is on.
 - Mergescape is a game, not a performance-review tool. There is no manager view.
 
 ## Who is responsible
@@ -36,6 +36,8 @@ For a pull request that involves a signed-in player, exactly these fields (Requi
 
 `installation_id`, `repo_id`, `repo_private`, `pr_number`, `author_id`, `opened_at`, `merged_at` or `closed_at`, `merged`, `merged_by_id`, `additions`, `deletions`, `changed_files`, `commits`, `review_round_count`, `sync_count`, `draft`, `base_ref_is_default`, and, for housekeeping, `ttl` (when the record is removed automatically) and `ref_ids` (the ids of the players who have a pointer to it).
 
+`author_id` and `merged_by_id` are the numeric ids of whoever opened and merged the pull request, **even if that person has never signed in**, when a signed-in player is on the pull request (as author, merger or reviewer).
+
 For each such pull request, each player it involves also gets a **pointer** in their own data: the repository id and pull request number (`repo_id`, `pr_number`), the reasons already explained in the Combat Log (`noted`) and `ttl`. Deleting your data uses the pointers to find the records your id is on.
 
 ### Reviews
@@ -56,15 +58,17 @@ For a pull request in a private repository the Combat Log shows "PR #n in a priv
 
 ### Plumbing
 
-- **Installations:** the installation id, the account id it belongs to, the repository ids it covers, and whether it is suspended.
-- **Webhook delivery ids**, so that a repeated delivery is not counted twice.
+- **Installations:** the installation id, the account id it belongs to (a number, which can be a person who has never signed in), the repository ids it covers, and whether it is suspended.
+- **Webhook delivery ids**, so that a repeated delivery is not counted twice, kept for 7 days.
+- **A fingerprint of each webhook body**: a SHA-256 hash, not the body, so that the same delivery sent again under a new id is not counted twice. Kept for 7 days.
+- **A credit ledger** for each delivery: the week, the XP and the Combat Log row that each credited player's event earned, so that a retry does not score it twice. Kept for 7 days.
 - **A one-time sign-in nonce**, so that the sign-in flow cannot be replayed.
 - **Anonymous counters** such as how many deliveries were scored, dropped or repeated. They have no person attached.
 - **Server logs** that record error names only, never a webhook payload, and refer to people by numeric id.
 
 ## What is never collected
 
-- Code, diffs, file paths, pull request titles or descriptions, and the text of any comment. GitHub's notifications can carry some of these, so our code keeps a short list of allowed numbers and drops the rest before anything is saved. A runtime check and a test fail if anything else is ever written.
+- Code, diffs, file paths, pull request titles or descriptions, and the text of any comment. GitHub's notifications can carry some of these (a review comment carries the lines of code it was left on), so our code keeps a short list of allowed numbers and drops the rest before anything is saved. A runtime check and a test fail if anything else is ever written. The App's permission to read pull requests would also let it fetch a pull request's files, diffs and commits from GitHub; Mergescape never asks for them.
 - Your GitHub access token. Signing in uses it once to learn who you are, then discards it, so there is nothing stored that could be used to reach your account.
 - Your email address, your real name or your avatar.
 - The names of repositories, private or public. Only a repository's numeric id and whether it is private are stored. The game never asks GitHub for a repository name.
@@ -80,7 +84,7 @@ To credit the right person, work out the score and show you the Combat Log, run 
 Where the law asks for a reason to process personal data, ours are these.
 
 - **Performing the service you asked for.** When you sign in you ask for a game that follows your pull requests. Storing your game state, scoring your events and showing your Combat Log and badge is that service.
-- **Legitimate interest.** First, the numeric ids of reviewers who have not signed in, on the record of a pull request that a player is on: some rules need to know that a review happened. It is a number and not a name, it is removed after 365 days, and it affects the reviewer little. Second, security and running the service: error logs, anonymous counters and the checks that stop a repeated delivery or sign-in.
+- **Legitimate interest.** First, the numeric ids of people who have not signed in (the author, the merger and each reviewer of a pull request that a player is on, and the account an installation belongs to): some rules need to know that a review or a merge happened. It is a number and not a name, it is removed after 365 days, and it affects the reviewer little. Second, security and running the service: error logs, anonymous counters and the checks that stop a repeated delivery or sign-in.
 - If you object to either, say so through the contact options below, and the record can be removed.
 
 ## Where it lives
@@ -102,7 +106,7 @@ Your data is processed in the United States, on Amazon Web Services. If you live
 | Your profile and weekly run state ("aggregates")                 | Until you delete them                                                                                                            |
 | Pull request records, their reviews and your pointers to them    | 365 days after the last event on the pull request, then deleted automatically; or sooner, when you delete everything (see below) |
 | Installation records                                             | Until the App is uninstalled, then removed shortly afterwards                                                                    |
-| Webhook delivery ids                                             | 7 days; those noted on a pull request record stay as long as that record does                                                    |
+| Webhook delivery ids, body fingerprints and the credit ledger    | 7 days; delivery ids noted on a pull request record stay as long as that record does                                             |
 | Sign-in nonces                                                   | 10 minutes                                                                                                                       |
 | Sign-in sessions                                                 | 7 days, then you sign in again                                                                                                   |
 | Server logs                                                      | 14 days, errors only                                                                                                             |
@@ -114,14 +118,20 @@ Automatic deletion is done by the database's expiry feature, which can run some 
 
 If the App is installed on a shared repository, GitHub tells the service about everyone's pull requests. **Activity from people who haven't signed in is discarded**: it earns nobody anything, it creates no profile and no Combat Log row, and nothing is kept about it except an anonymous count that something was dropped.
 
-There is one narrow exception, because some rules (the party bonus, solo-kill halving and the Riposte) need to know that a review happened. When a signed-in player is the author, the merger or a reviewer of a pull request, the shared record of that pull request also notes each **human** review on it: the reviewer's numeric id, the verdict, the time and the number of inline comments, even if that reviewer has never signed in. It is a number, not a name, and it is deleted together with the pull request record, 365 days after the last event on the pull request at the latest. Reviews by bots are never recorded.
+There are narrow exceptions, because some rules (the party bonus, solo-kill halving and the Riposte) need to know that a review or a merge happened. They are all numbers, never names:
+
+- When a signed-in player is the author, the merger or a reviewer of a pull request, the shared record of that pull request also keeps the **numeric id of its author and of whoever merged it**, even if they have never signed in.
+- It also notes each **human** review on it: the reviewer's numeric id, the verdict, the time and the number of inline comments, even if that reviewer has never signed in. Reviews by bots are never recorded.
+- An installation record keeps the **numeric id of the account** it belongs to, until the App is removed.
+
+The ids on a pull request record are deleted together with it, 365 days after the last event on the pull request at the latest.
 
 If you sign in later and delete your data, your id is taken off every record we can find through your pointers and your Combat Log. A record from before you first signed in, with nothing of yours pointing at it, can keep your id until it expires, 365 days after its last event at the latest. The same goes for an event that was being processed at the very moment you deleted: it can leave your id, and a small note of the pull request it was on, until then.
 
 ## Your rights and controls
 
 - **Export.** **Settings** has an **Export JSON** button that downloads everything we hold under your player as one JSON file: your own data, and the pull request records your id is on, with the shared facts, your own reviews and comment counts, and "someone else" in place of anyone else's id.
-- **Delete.** **Settings** has **Delete everything**: it removes your character and your id from every pull request record. A record nobody else is on is deleted. One that others are on keeps its facts for them, with your id replaced by a neutral value that matches nobody, and your reviews and comment records removed. It cannot be undone, and your next sign-in starts again at level 1.
+- **Delete.** **Settings** has **Delete everything**: it removes your character and your id from every record we can find (see "People who haven't signed in" for what cannot be found). A record nobody else is on is deleted. One that others are on keeps its facts for them, with your id replaced by a neutral value that matches nobody, and your reviews and comment records removed. It cannot be undone, and your next sign-in starts again at level 1.
 - **Complain.** You have the right to complain to a data protection authority, for example the one where you live or work. Please tell us first if you can, so we can put it right.
 - **Uninstall.** Removing the App on GitHub stops its events counting at once. Delete your data as well if you want the records gone.
 - **Sign out and clear this device.** Settings has **Sign out**, and the Cookies page has **Clear local data**.
@@ -136,7 +146,7 @@ If you sign in later and delete your data, your id is taken off every record we 
 
 ## Cookies and local storage
 
-Mergescape sets **no tracking cookies**; the only cookie is a strictly necessary one the server sets for ten minutes while you sign in. It keeps four small items in your browser's local storage on this device: your sign-in token, the week for which the Mogul reveal last played, the last week's summary you dismissed, and your choices (analytics and sound). The exact list, how to clear them, and what GitHub's own cookies do while you sign in are on the Cookies page (`#/cookies` in the client, and [COOKIES.md](COOKIES.md)).
+Mergescape sets **no tracking cookies**; the only cookie is a strictly necessary one the server sets for ten minutes while you sign in. It keeps four small items in your browser's local storage on this device: your sign-in token, the week for which the Mogul reveal last played, the last week's summary you dismissed, and your choices (analytics and sound). While you wait for an administrator to approve the App, one more short note (the word `request` and the numeric ids of the installations you could see) lives in session storage until you close the tab. The exact list, how to clear them, and what GitHub's own cookies do while you sign in are on the Cookies page (`#/cookies` in the client, and [COOKIES.md](COOKIES.md)).
 
 ## Future analytics
 
@@ -157,13 +167,13 @@ Mergescape is a game you play for yourself. Nobody else can see your character, 
 
 ## The README badge
 
-If you put the Mergescape badge in a README, it is a **public image**: anyone who knows your GitHub login can request it and see your level, Vocation and Renown, the small icons of the (up to three) Feats you chose to pin, and the Old Coin if you found it, and nothing else.
+If you put the Mergescape badge in a README, it is a **public image**: anyone who knows your GitHub login can request it and see your level, Vocation and Renown, the small icons of the (up to three) Feats you chose to pin, and the Old Coin if you found it. Your GitHub login is in the picture's title, which a screen reader announces. It shows nothing else.
 
-**It is off until you turn it on.** The switch "Show my badge publicly" in Settings is off until you turn it on. Off, the address shows the neutral "unranked" badge that a login nobody has used gets, so it does not even show that you play. Turn it on and it shows what is described above; turn it off again and it goes back. Places that have already loaded the picture can keep it for up to 6 hours. The choice is stored with your profile as `badge_public`, and the public badge reads it together with the fields above. After you delete your data the badge also shows the neutral "unranked" badge.
+**It is off until you turn it on.** The switch "Show my badge publicly" in Settings is off until you turn it on. Off, the address shows the neutral "unranked" badge that a login nobody has used gets, so it does not even show that you play. Turn it on and it shows what is described above; turn it off again and it goes back. The neutral badge is cached for 5 minutes by Mergescape's own servers, but places that have already loaded a picture, such as GitHub's own image cache, can keep it for up to 6 hours, so after you turn the badge on an older copy can show for up to 6 hours. The choice is stored with your profile as `badge_public`, and the public badge reads it together with the fields above. After you delete your data the badge also shows the neutral "unranked" badge.
 
 ## Contact
 
-Open an issue in the repository, or reach the maintainer through the contact options on their GitHub profile (`Andrew-Chemis`). Please do not put personal data in a public issue. For a security problem, follow [SECURITY.md](SECURITY.md).
+Open an issue in the repository, email [mergescape@andrewchemis.dev](mailto:mergescape@andrewchemis.dev), or reach the maintainer through the contact options on their GitHub profile (`Andrew-Chemis`). Please do not put personal data in a public issue. For a security problem, follow [SECURITY.md](SECURITY.md).
 
 ## Changes
 

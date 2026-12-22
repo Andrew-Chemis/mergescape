@@ -136,3 +136,57 @@ describe('when the page runs on demo data', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Mergescape');
   });
 });
+
+describe('when GitHub sends the player back from the App install page (F-08)', () => {
+  const town = () =>
+    waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Town'));
+
+  it('setup_action=request shows the waiting state, cleans the address and remembers it for the tab', async () => {
+    vi.stubGlobal('fetch', stubbedApi());
+    await boot('?fixture=noinstall&installation_id=424242&setup_action=request#/');
+    await town();
+    const status = await screen.findByText('Waiting for an administrator to approve.');
+    expect(status.closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Send them this page' }).getAttribute('href')).toBe(
+      '#/admins',
+    );
+    // The address keeps the demo variant and the route, and loses both parameters.
+    expect(window.location.search).toBe('?fixture=noinstall');
+    expect(window.location.hash).toBe('#/');
+    expect(document.body.textContent).not.toContain('424242');
+    // The word, then the installation ids the api showed when the player came back (none yet).
+    expect(window.sessionStorage.getItem('mergescape.setup')).toBe('request:');
+    // A reload in the same tab, with a clean address, still says so.
+    document.body.innerHTML = '<div id="app"></div>';
+    await boot('?fixture=noinstall#/');
+    await screen.findByText('Waiting for an administrator to approve.');
+  });
+
+  it('setup_action=install tells the player to refresh, with the sign-in link', async () => {
+    vi.stubGlobal('fetch', stubbedApi());
+    await boot('?fixture=noinstall&installation_id=7&setup_action=install#/');
+    await town();
+    expect(await screen.findByText('GitHub says the App is installed.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Refresh from GitHub' }).getAttribute('href')).toBe(
+      `${API}/auth/login`,
+    );
+    expect(window.location.search).toBe('?fixture=noinstall');
+    expect(window.sessionStorage.getItem('mergescape.setup')).toBeNull();
+  });
+
+  it('ignores any other value, and still cleans the address', async () => {
+    vi.stubGlobal('fetch', stubbedApi());
+    await boot('?fixture=noinstall&installation_id=7&setup_action=update#/');
+    await town();
+    expect(screen.queryByText(/Waiting for an administrator/)).toBeNull();
+    expect(screen.queryByText(/GitHub says the App is installed/)).toBeNull();
+    expect(window.location.search).toBe('?fixture=noinstall');
+  });
+
+  it('shows nothing about waiting once the character has an installation', async () => {
+    vi.stubGlobal('fetch', stubbedApi());
+    await boot('?fixture=1&setup_action=request#/');
+    await town();
+    expect(screen.queryByText(/Waiting for an administrator/)).toBeNull();
+  });
+});

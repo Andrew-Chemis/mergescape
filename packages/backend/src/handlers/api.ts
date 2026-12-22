@@ -59,7 +59,12 @@ import type {
   StationId,
   UpgradeId,
 } from '@mergescape/shared';
-import { BADGE_CACHE_CONTROL, BADGE_CONTENT_TYPE, renderBadge } from '../badge';
+import {
+  BADGE_CACHE_CONTROL,
+  BADGE_CONTENT_TYPE,
+  UNRANKED_CACHE_CONTROL,
+  renderBadge,
+} from '../badge';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { mutateDepth } from '../depth';
@@ -643,7 +648,7 @@ export function createApiHandler(
   /**
    * The README badge: no auth and no Origin check, because an `<img>` in someone's README sends neither.
    * It reads GSI1 for level, Vocation and Renown and nothing else. An unknown or malformed login gets the
-   * neutral "unranked" badge with the same caching (Requirement 11.3) and is never echoed. So does a player
+   * neutral "unranked" badge with the shorter caching (Requirement 11.3) and is never echoed. So does a player
    * who turned their badge off in Settings (Requirement 11.4): it is indistinguishable from an unknown login.
    */
   async function badge(login: string): Promise<FunctionUrlResult> {
@@ -653,7 +658,7 @@ export function createApiHandler(
       statusCode: 200,
       headers: {
         'content-type': BADGE_CONTENT_TYPE,
-        'cache-control': BADGE_CACHE_CONTROL,
+        'cache-control': player ? BADGE_CACHE_CONTROL : UNRANKED_CACHE_CONTROL,
         'x-content-type-options': 'nosniff',
         'content-security-policy': "default-src 'none'; sandbox",
       },

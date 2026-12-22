@@ -7,7 +7,7 @@ import { BatchWriteCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { MeResponse } from '../src/api-types';
-import { BADGE_CACHE_CONTROL, BADGE_CONTENT_TYPE } from '../src/badge';
+import { BADGE_CACHE_CONTROL, BADGE_CONTENT_TYPE, UNRANKED_CACHE_CONTROL } from '../src/badge';
 import { DELETED_ACTOR_ID, Db } from '../src/db';
 import type { DocClient } from '../src/db';
 import { MAX_EXPORT_BYTES } from '../src/handlers/api';
@@ -114,7 +114,7 @@ function text(svg: string): string[] {
 // ---------------------------------------------------------------------------------------------
 
 describe('GET /badge/{login}.svg', () => {
-  it('is public: no token and no Origin, SVG with the six-hour cache header', async () => {
+  it('is public: no token and no Origin, SVG with the six-hour cache header for a real badge', async () => {
     const game = await populated();
     const result = await request(game, { path: `/badge/${AUTHOR_LOGIN}.svg`, origin: null });
     expect(result.statusCode).toBe(200);
@@ -162,11 +162,12 @@ describe('GET /badge/{login}.svg', () => {
     expect(lower.body).not.toContain('unranked');
   });
 
-  it('serves the neutral unranked badge, with the same caching, for a login nobody has used', async () => {
+  it('serves the neutral unranked badge, cached for five minutes, for a login nobody has used', async () => {
     const game = await populated();
     const result = await request(game, { path: '/badge/nobody-here.svg', origin: null });
     expect(result.statusCode).toBe(200);
-    expect(result.headers?.['cache-control']).toBe('public, max-age=21600');
+    expect(result.headers?.['cache-control']).toBe('public, max-age=300');
+    expect(result.headers?.['cache-control']).toBe(UNRANKED_CACHE_CONTROL);
     expect(result.headers?.['content-type']).toBe('image/svg+xml; charset=utf-8');
     expect(text(result.body ?? '')).toEqual([
       'mergescape: unranked',
@@ -195,6 +196,7 @@ describe('GET /badge/{login}.svg', () => {
       const result = await request(game, { path: `/badge/${login}.svg`, origin: null });
       expect(result.statusCode).toBe(200);
       expect(text(result.body ?? '')[0]).toBe('mergescape: unranked');
+      expect(result.headers?.['cache-control']).toBe(UNRANKED_CACHE_CONTROL);
       expect(result.body).not.toMatch(/script|onload|etc|xxxx/);
     }
     expect(game.fake.calls.length).toBe(before);
@@ -290,7 +292,25 @@ describe('GET /badge/{login}.svg', () => {
     expect(
       (await remove(game, { requestId: DELETE_ID, confirmLogin: AUTHOR_LOGIN })).statusCode,
     ).toBe(204);
-    expect((await request(game, { path: url, origin: null })).body).toContain('unranked');
+    const after = await request(game, { path: url, origin: null });
+    expect(after.body).toContain('unranked');
+    expect(after.headers?.['cache-control']).toBe(UNRANKED_CACHE_CONTROL);
+  });
+
+  it('gives a player whose badge is off the short cache time too, and the long one while it is on', async () => {
+    const game = await populated();
+    const path = `/badge/${AUTHOR_LOGIN}.svg`;
+    const on = await request(game, { path, origin: null });
+    expect(on.body).not.toContain('unranked');
+    expect(on.headers?.['cache-control']).toBe(BADGE_CACHE_CONTROL);
+    await game.post('/settings', { requestId: 'settings-off-0002', badgePublic: false });
+    const off = await request(game, { path, origin: null });
+    expect(off.body).toContain('unranked');
+    expect(off.headers?.['cache-control']).toBe(UNRANKED_CACHE_CONTROL);
+    await game.post('/settings', { requestId: 'settings-on-00002', badgePublic: true });
+    const again = await request(game, { path, origin: null });
+    expect(again.body).not.toContain('unranked');
+    expect(again.headers?.['cache-control']).toBe(BADGE_CACHE_CONTROL);
   });
 });
 

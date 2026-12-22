@@ -132,6 +132,45 @@ describe('Forge, starting and collecting orders', () => {
     expect(within(inventory).getAllByText('Iron Cape').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('says a collected piece is not equipped yet, and offers to equip it (F-29)', async () => {
+    const { session } = await renderApp({ hash: '#/forge' });
+    const worn = () => session.me!.gear.equipped.cape;
+    const before = session.me!.inventory.map((piece) => piece.id);
+    await fireEvent.click(screen.getByRole('button', { name: 'Collect Iron Cape' }));
+    const note = (await screen.findByText('Iron Cape is in your inventory.')).closest(
+      'p',
+    ) as HTMLElement;
+    expect(textOf(note)).toContain('It is not equipped yet, so it adds no Power.');
+    // The notice sits in a polite live region, so the prompt is announced with the collect.
+    expect(note.closest('[aria-live="polite"]')).not.toBeNull();
+    const equipNow = within(note).getByRole('button', { name: 'Equip now: Iron Cape' });
+    // Label in Name: the accessible name starts with what the button says.
+    expect(
+      equipNow.getAttribute('aria-label')?.startsWith(equipNow.textContent?.trim() ?? '?'),
+    ).toBe(true);
+    await fireEvent.click(equipNow);
+    await screen.findByText('Iron Cape is on. It counts from your next event.');
+    // The piece now worn is the one just collected, not one that was already in the inventory.
+    expect(before).not.toContain(worn()?.id);
+    // Worn, so the prompt is gone.
+    expect(screen.queryByRole('button', { name: 'Equip now: Iron Cape' })).toBeNull();
+    expect(screen.queryByText(/It is not equipped yet/)).toBeNull();
+  });
+
+  it('keeps the equip prompt beside the notice when equipping is refused', async () => {
+    const base = fixtureApi();
+    const api: Api = {
+      ...base,
+      async gearEquip() {
+        throw new ApiError(409, 'no', 'conflict');
+      },
+    };
+    await renderApp({ hash: '#/forge', api });
+    await fireEvent.click(screen.getByRole('button', { name: 'Collect Iron Cape' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Equip now: Iron Cape' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Something changed');
+  });
+
   it('says so when a collect was a replay: the order was already collected', async () => {
     const base = fixtureApi();
     const api: Api = {

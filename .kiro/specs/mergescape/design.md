@@ -370,7 +370,9 @@ A 16×16 pixel sprite in OSRS proportions, drawn at integer scales (Requirement 
 | 4 | **Character** | Progress | D2-style XP bar with exact numbers, 4 skill panels OSRS-style, Vocation, equipped Charms (5 slots), gear tier preview |
 | 5 | **Run Map** | The week | 3-act node map (StS), current node pulsing, boss modifier card, Pledges in play |
 | 6 | **Bestiary** | Collection | Grid of monsters, kill counts, "first seen" |
-| 7 | **Settings** | Trust | Installations list (link to GitHub to add/remove), export JSON, delete character, badge visibility, sound, a line explaining that weeks run on UTC |
+| 7 | **Settings** | Trust | Installations list (link to GitHub to add/remove, "Refresh from GitHub"), export JSON, delete character, badge visibility with a preview while the badge is on (none while it is off: the page explains in words) and a Markdown snippet to copy, sound, a line explaining that weeks run on UTC, links to Help, the source and the scoring rules |
+| 7b | **Help** (`#/help`) | Answer the first questions | Public. What earns XP, how long an event takes, why work may not show up, the run, Charms, Pledges, Forge, Expeditions, badge, export and delete, how to report a bug |
+| 7c | **For administrators** (`#/admins`) | Let an organization administrator decide | Public. The two read permissions and three events, what is stored and discarded, that it cannot write, limiting it to chosen repositories, removing it, links to the source and SECURITY.md |
 | 8 | **Share card / Badge** | Growth | `/badge/<login>.svg` (level, renown, vocation) for READMEs; PNG share card |
 
 Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings), bottom tabs on mobile. Dark mode default (dungeon), light "parchment" mode.
@@ -378,14 +380,15 @@ Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings)
 ### 8.3 Onboarding (first 10 minutes)
 
 1. Sign in with GitHub (one click, read-only scopes shown plainly).
-2. "Install Mergescape on repos you want counted" → GitHub install page → return.
-3. Town shows the character asleep under a tree with the line *"Merge something. I'll wake up."* The tab can be closed.
+2. "Install Mergescape on repos you want counted" → GitHub install page → return. The App's Setup URL is the site's own address, so GitHub sends the browser back with `?setup_action=install`, or `?setup_action=request` when an organization administrator has to approve it first. The client strips both parameters from the address; a request shows "Waiting for an administrator to approve" with a link to the page for administrators, and an install tells a signed-in player to use "Refresh from GitHub", because the list of installs is read at sign-in.
+3. Town shows the character asleep under a tree with the line *"Merge something. I'll wake up."* and a note that Mergescape is watching the repositories and that opening a pull request, reviewing one or merging one wakes the character. The tab can be closed.
 4. First webhook → first Merge Goblin → a jump of 40% or more toward level 2 (an approved merge can reach it), a Common Charm is granted free, the Combat Log row is expanded to teach the scoring.
 5. No email in v1. The GitHub badge in your README is the re-engagement loop.
 
 ### 8.4 Empty, error and edge states
 
-* No installations yet → Town shows the Maintainer pointing at the install button.
+* No installations yet → Town shows the install panel first, above every other panel (the Maintainer pointing at the install button).
+* The game cannot be reached (two background refreshes in a row fail) → a non-blocking notice says what is on screen may be out of date, that work on GitHub still counts, and offers "Try now". One failure is silent; a 401 keeps its own handling (signed out).
 * Event for an un-linked user → silently dropped (counted in metrics, not shown).
 * Webhook replay / duplicate → idempotent on `X-GitHub-Delivery` and on the hash of the signed body; a delivery that failed half way is finished by its redelivery, never credited twice.
 * Private repo → the Combat Log says "in a private repo"; no repository name is stored or fetched for anyone.
@@ -470,7 +473,7 @@ GSI1: `GSI1PK=LOGIN#<login>` for badge lookups.
 | Abuse of Function URL | ingest rejects payloads > 256 KB; reserved concurrency 40 on `ingest`, 5 on `api`, so a flood costs nothing but dropped requests |
 | Lost data, silent failure | Point-in-time recovery on the table (35 days); hourly redelivery of failed webhook deliveries; alarms to the operator's e-mail; a post-deploy check of the live endpoints |
 
-**Plain-words promise on the landing page:** *We never read your code. We store counts and timestamps. You can export or delete everything in one click. The App can't write to GitHub.*
+**Plain-words promise on the landing page:** *We never read your code: titles, comment text and diffs can arrive with GitHub's notifications and are dropped before anything is saved. We store counts and timestamps. You can export or delete everything in one click. The App can't write to GitHub. Activity from people who haven't signed in is discarded, apart from their numeric id on a pull request a player is on.*
 
 ---
 
@@ -526,7 +529,7 @@ Notes:
 
 1. **Read-only by construction.** The App has two read permissions and cannot comment, merge, push or change anything. Even a full AWS compromise yields no write capability on GitHub.
 2. **No user tokens stored.** Sign-in exchanges the OAuth code once to learn the numeric user id, then discards the token. There is nothing to leak that grants GitHub access.
-3. **Metadata only.** No code, diffs, titles, bodies or comment text ever leave GitHub. The stored-field list in 3.4 is the complete inventory.
+3. **Metadata only.** No code, diffs, titles, bodies or comment text is requested, and what arrives with a delivery is dropped before anything is saved. The stored-field list in 3.4 is the complete inventory.
 4. **Blast radius of the worst plausible breach** (DynamoDB dump): GitHub user ids, numeric repo ids, PR numbers, line counts, timestamps, game state. Embarrassing, not dangerous. Private repo names are never persisted.
 5. **Webhook authenticity** is HMAC-verified; the Function URL has no other auth because the HMAC is the auth.
 6. **No money, no messaging, no third parties.** No ads, analytics or trackers in v1.
@@ -539,7 +542,7 @@ Notes:
 
 **Residual risks to know about:**
 * Your GitHub account owns the App. If it is compromised, an attacker can change permissions or rotate the private key. Use hardware 2FA; consider owning the App under a dedicated org.
-* **Team visibility:** installing on a shared repo means webhooks for *everyone's* PRs arrive. The design drops un-linked users' events pre-write, but say so explicitly ("we discard activity from people who haven't signed in") and give org admins a way to see this. Some orgs will refuse any third-party App on principle; a "personal-fork only" mode avoids the conversation.
+* **Team visibility:** installing on a shared repo means webhooks for *everyone's* PRs arrive. The design drops un-linked users' events pre-write (keeping only a numeric id on a PR record a player is on), but say so explicitly ("we discard activity from people who haven't signed in") and give org admins a way to see this. Some orgs will refuse any third-party App on principle; a "personal-fork only" mode avoids the conversation.
 * **Gaming your own numbers** is possible (farm a private repo). Without leaderboards nobody is harmed; the Boss modifiers and solo-kill penalty keep it from being fun. Revisit before guild raids.
 * **Perverse incentives.** Any metric on PR counts can nudge people toward tiny PRs or rubber-stamp approvals. The weights (merge-weighted, log LoC, party bonus, Mogul modifiers that reward real review) are tuned against this, but watch for it and keep the scorer open so colleagues can argue with it.
 * **Not a performance tool.** Say so. Managers must not get a view of it; there is no org dashboard in v1 by design.

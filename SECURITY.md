@@ -6,7 +6,7 @@ Mergescape reads pull-request metadata from GitHub on behalf of its players, so 
 
 **Please report privately. Do not open a public issue or pull request for a vulnerability.**
 
-Use GitHub's private vulnerability reporting: on the repository page open the **Security** tab, choose **Report a vulnerability** and fill in the advisory form. Only the maintainer and you can see it. If that button is missing, open a public issue that says only "I have a security report, please enable private reporting" and nothing else, and the maintainer will arrange a private channel.
+Use GitHub's private vulnerability reporting: on the repository page open the **Security** tab, choose **Report a vulnerability** and fill in the advisory form. Only the maintainer and you can see it. If you would rather not use GitHub, or that button is missing, email [mergescape@andrewchemis.dev](mailto:mergescape@andrewchemis.dev) instead. Do not put the details of a vulnerability in a public issue.
 
 A useful report has:
 
@@ -67,9 +67,9 @@ The Mergescape GitHub App is read-only, and its registration values are public i
 
 **It subscribes to exactly these events:** `pull_request`, `pull_request_review`, `pull_request_review_comment`, and the two events GitHub always delivers to an App, `installation` and `installation_repositories`.
 
-**It cannot** comment, review, merge, push, open or close anything, or change a repository or a setting: it has no write permission of any kind. It has no Contents permission, so it cannot read repository files, branches or commits. It has no Issues, Discussions, Members, Actions or Secrets permission either. Even a complete compromise of the AWS account would not give anyone write access to GitHub through this App.
+**It cannot** comment, review, merge, push, open or close anything, or change a repository or a setting: it has no write permission of any kind. It has no Contents permission. It has no Issues, Discussions, Members, Actions or Secrets permission either, so it cannot read those. It does have `Pull requests: Read`, which would let an App read the diffs and commits of pull requests; Mergescape never requests them. Even a complete compromise of the AWS account would not give anyone write access to GitHub through this App.
 
-**What it can see, honestly:** GitHub's webhook deliveries for pull requests carry more than we keep. They include things such as titles, descriptions and comment text, and GitHub's "Pull requests: Read" permission is wide enough in principle to read a pull request's content through its API. The protection is in what Mergescape does with it:
+**What it can see, honestly:** GitHub's webhook deliveries for pull requests carry more than we keep. They include things such as titles, descriptions and comment text, (a review comment, for one, carries the lines of code it was left on), and GitHub's "Pull requests: Read" permission is wide enough in principle to read a pull request's files, diffs, commits and comments through its API. The protection is in what Mergescape does with it:
 
 - the ingest code copies a short allow-list of numbers, ids and timestamps out of each delivery and drops everything else before anything is written;
 - a runtime schema guard and a test fail if any other attribute is ever written to the table;

@@ -35,6 +35,8 @@ describe('parseHash', () => {
     ['#/privacy', 'privacy'],
     ['#/terms', 'terms'],
     ['#/cookies', 'cookies'],
+    ['#/help', 'help'],
+    ['#/admins', 'admins'],
     ['#/welcome', 'welcome'],
   ])('routes %s to %s', (hash, name) => {
     expect(parseHash(hash)).toEqual({ name });
@@ -58,10 +60,12 @@ describe('route titles and public routes', () => {
       privacy: 'Privacy',
       terms: 'Terms',
       cookies: 'Cookies',
+      help: 'Help',
+      admins: 'For administrators',
     });
   });
 
-  it('opens only Privacy, Terms and Cookies without signing in', () => {
-    expect(PUBLIC_ROUTES).toEqual(['privacy', 'terms', 'cookies']);
+  it('opens only Privacy, Terms, Cookies, Help and For administrators without signing in', () => {
+    expect(PUBLIC_ROUTES).toEqual(['privacy', 'terms', 'cookies', 'help', 'admins']);
   });
 });

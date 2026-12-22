@@ -19,6 +19,10 @@
  * within seconds without a websocket; the interval is the one knob to turn if request volume ever matters. A burst of
  * more rows than one page holds is followed page by page, so the list never has a hole in it.
  *
+ * Two background refreshes in a row that fail (the poll, or the notice's "Try now") set `unreachable`, which
+ * App shows as a notice; the next success clears it, and a single failure stays silent. A hidden tab makes
+ * no reads, so it adds no failures, and hiding the tab forgets a lone failure from before it.
+ *
  * A write that died on the network is replayed with the same request id when the player tries the very
  * same thing again soon after (see `REPLAY_WINDOW_MS`); a different request never inherits that id.
  */
@@ -40,6 +44,8 @@ import type {
   ShopBuyInput,
   ShopPickInput,
 } from './api';
+import { forgetSetupAction, rememberInstallations } from './setup';
+import type { SetupAction } from './setup';
 import { playCue } from './sound';
 import { gearTierFor } from './sprites';
 import type { GearTierName } from './sprites';
@@ -93,12 +99,22 @@ export interface SessionOptions {
    * 401), or its character is gone (404 `no_profile`, which is what a deleted account answers).
    */
   onUnauthorized?: () => void;
+  /** What GitHub said when it sent the player back from the App's install page (see `consumeSetupAction`). */
+  setupAction?: SetupAction | null;
+  /**
+   * The installation ids the player could see when they came back from GitHub, if a reload remembered them.
+   * Without them the first list the session reads is taken as that moment.
+   */
+  knownInstallations?: readonly number[] | null;
 }
 
 export const DEFAULT_POLL_MS = 15_000;
 
 /** The shortest time between two reads of the poll, so flipping between tabs cannot make a burst of them. */
 export const MIN_REFRESH_GAP_MS = 5_000;
+
+/** How many background refreshes in a row must fail before the player is told the game cannot be reached. */
+export const UNREACHABLE_AFTER = 2;
 
 /**
  * How long after a write died on the network the player's repeat of it still reuses its request id. The
@@ -170,11 +186,23 @@ export class Session {
   /** The scope of the write in flight (`charm:0`, `reroll`, `pledge:strike`, ...), or null. */
   busy = $state<string | null>(null);
   installations = $state.raw<InstallationSummary[]>([]);
+  /**
+   * `request`: the player asked an administrator to approve the App and is waiting. `install`: GitHub says
+   * the App was just installed, so the list above (read at sign-in) is stale. Null otherwise. Either ends
+   * when an installation shows up in the list that was not there when the player came back, so someone who
+   * already had an install of their own still sees that they are waiting.
+   */
+  setupAction = $state<SetupAction | null>(null);
   /** Combat Log rows loaded so far, newest first. */
   entries = $state.raw<LogEntry[]>([]);
   /** Cursor for the next older page, or null when everything is loaded. */
   nextCursor = $state<string | null>(null);
   loadingMore = $state(false);
+  /**
+   * True after `UNREACHABLE_AFTER` background refreshes in a row failed (not a 401: that ends the session).
+   * One failure stays silent; the next success clears it.
+   */
+  unreachable = $state(false);
   /** Set when loading an older page failed; the rows already loaded stay on screen. */
   loadMoreError = $state<string | null>(null);
   /** The newest row that arrived after the first load; the score ticker plays for it. */
@@ -193,7 +221,11 @@ export class Session {
 
   readonly #api: Api | null;
   readonly #options: SessionOptions;
-  #refreshing = false;
+  /** The refresh in flight, so a second caller can wait for it instead of starting another. */
+  #inFlight: Promise<void> | null = null;
+  /** The installation ids seen when the player came back from GitHub; null until the first list is read. */
+  #knownInstallations: number[] | null = null;
+  #failedRefreshes = 0;
   #levelUpCount = 0;
   /** Bumped whenever a write starts or ends: a read that began under another epoch is stale. */
   #epoch = 0;
@@ -215,6 +247,10 @@ export class Session {
   constructor(api: Api | null, options: SessionOptions = {}) {
     this.#api = api;
     this.#options = options;
+    this.setupAction = options.setupAction ?? null;
+    if (this.setupAction !== null && options.knownInstallations) {
+      this.#knownInstallations = [...options.knownInstallations];
+    }
   }
 
   /** The most recent scored row, for Town's last-kill panel (a zero-XP row is not a kill). */
@@ -239,7 +275,7 @@ export class Session {
       this.#adoptMe(me);
       this.entries = log.entries;
       this.nextCursor = log.nextCursor;
-      this.installations = installations.installations;
+      this.#adoptInstallations(installations.installations);
       this.fresh = null;
       this.status = 'ready';
     } catch (error) {
@@ -247,16 +283,30 @@ export class Session {
     }
   }
 
-  /** Re-read the profile and the first log page; rows not seen before become `fresh`. */
-  async refresh(): Promise<void> {
+  /**
+   * Re-read the profile and the first log page; rows not seen before become `fresh`. A call made while a
+   * read is already in the air waits for that read instead of starting another, so its caller sees the
+   * outcome (a "Try now" must not report success before the read it joined has ended).
+   */
+  refresh(): Promise<void> {
+    if (!this.#api || this.status !== 'ready') {
+      return Promise.resolve();
+    }
+    this.#inFlight ??= this.#refreshOnce().finally(() => {
+      this.#inFlight = null;
+    });
+    return this.#inFlight;
+  }
+
+  async #refreshOnce(): Promise<void> {
     const api = this.#api;
-    if (!api || this.status !== 'ready' || this.#refreshing) {
+    if (!api) {
       return;
     }
-    this.#refreshing = true;
     const epoch = this.#epoch;
     try {
-      const needInstallations = this.installations.length === 0;
+      // While someone waits for an installation to show up, the list is read every time.
+      const needInstallations = this.installations.length === 0 || this.setupAction !== null;
       const [me, log, installations] = await Promise.all([
         api.me(),
         api.log(null),
@@ -296,7 +346,7 @@ export class Session {
         }
       }
       if (installations) {
-        this.installations = installations.installations;
+        this.#adoptInstallations(installations.installations);
       }
       if (arrived.length > 0) {
         if (burst?.resumeFrom != null) {
@@ -330,10 +380,34 @@ export class Session {
         // Adopting a profile moves the clock; a stale answer still counts as a refresh.
         this.now = Date.now();
       }
+      this.#failedRefreshes = 0;
+      this.unreachable = false;
     } catch (error) {
       this.#quiet(error);
-    } finally {
-      this.#refreshing = false;
+      if (!sessionEnd(error) && ++this.#failedRefreshes >= UNREACHABLE_AFTER) {
+        this.unreachable = true;
+      }
+    }
+  }
+
+  /**
+   * Take a fresh list of installs. The first one read after coming back from GitHub is the baseline; an
+   * installation id that is not in it ends the wait (a request) or the "needs a refresh" note (an install).
+   */
+  #adoptInstallations(list: InstallationSummary[]): void {
+    this.installations = list;
+    if (this.setupAction === null) {
+      return;
+    }
+    const ids = list.map((install) => install.installationId);
+    if (this.#knownInstallations === null) {
+      this.#knownInstallations = ids;
+      if (this.setupAction === 'request') {
+        rememberInstallations(ids);
+      }
+    } else if (ids.some((id) => !this.#knownInstallations?.includes(id))) {
+      this.setupAction = null;
+      forgetSetupAction();
     }
   }
 
@@ -877,6 +951,10 @@ export class Session {
         tick();
       } else {
         stop();
+        // A failure from before the tab was hidden is not one "in a row" with a read made much later.
+        if (!this.unreachable) {
+          this.#failedRefreshes = 0;
+        }
       }
     };
     if (document.visibilityState === 'visible') {

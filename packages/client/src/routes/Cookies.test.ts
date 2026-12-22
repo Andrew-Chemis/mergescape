@@ -10,6 +10,7 @@ import { analyticsAllowed, CONSENT_KEY, pageControls } from '../lib/consent';
 import { LAST_WEEK_KEY } from '../lib/lastweek';
 import { LEGAL_UPDATED } from '../lib/promises';
 import { REVEAL_KEY } from '../lib/reveal';
+import { SETUP_KEY } from '../lib/setup';
 import { forbidNetwork, renderApp, textOf } from '../test/helpers';
 import cookiesSource from './Cookies.svelte?raw';
 
@@ -37,18 +38,20 @@ describe('the Cookies page', () => {
     expect(plain).toContain('There are no analytics today');
   });
 
-  it('lists the four local-storage keys, taken from the code that uses them', async () => {
+  it('lists the four local-storage keys and the one session-storage key, taken from the code that uses them', async () => {
     await cookies();
     const region = screen.getByRole('region', { name: 'What is stored on this device' });
     const keys = Array.from(region.querySelectorAll('code')).map((code) => code.textContent);
-    expect(keys).toEqual([TOKEN_KEY, REVEAL_KEY, LAST_WEEK_KEY, CONSENT_KEY]);
+    expect(keys).toEqual([TOKEN_KEY, REVEAL_KEY, LAST_WEEK_KEY, CONSENT_KEY, SETUP_KEY]);
     expect(keys).toEqual([
       'mergescape.token',
       'mergescape.mogulSeen',
       'mergescape.lastWeekSeen',
       'mergescape.consent',
+      'mergescape.setup',
     ]);
-    expect(within(region).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(region).getAllByRole('listitem')).toHaveLength(5);
+    expect(textOf(region)).toContain('the last in session storage');
     const text = textOf(region);
     expect(text).toContain('expires after 7 days');
     expect(text).toContain('Mogul reveal');
@@ -234,7 +237,7 @@ describe('Clear local data', () => {
   });
 });
 
-describe('the claim "no cookies, four keys" is true of the source', () => {
+describe('the claim "no cookies, four local keys and one session key" is true of the source', () => {
   // Every non-test source file of the client, as text.
   const sources = Object.entries(
     import.meta.glob('../**/*.{ts,svelte}', {
@@ -248,10 +251,13 @@ describe('the claim "no cookies, four keys" is true of the source', () => {
     expect(sources.length).toBeGreaterThan(20);
   });
 
-  it('never writes a cookie or uses session storage or IndexedDB', () => {
+  it('never writes a cookie or uses IndexedDB, and uses session storage only for the setup key', () => {
     for (const [path, source] of sources) {
       const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      expect(code, path).not.toMatch(/document\.cookie|sessionStorage|indexedDB/);
+      expect(code, path).not.toMatch(/document\.cookie|indexedDB/);
+      if (!path.endsWith('/lib/setup.ts')) {
+        expect(code, path).not.toMatch(/sessionStorage/);
+      }
     }
   });
 
@@ -262,7 +268,9 @@ describe('the claim "no cookies, four keys" is true of the source', () => {
         found.add(match[1] as string);
       }
     }
-    expect([...found].sort()).toEqual([TOKEN_KEY, REVEAL_KEY, LAST_WEEK_KEY, CONSENT_KEY].sort());
+    expect([...found].sort()).toEqual(
+      [TOKEN_KEY, REVEAL_KEY, LAST_WEEK_KEY, CONSENT_KEY, SETUP_KEY].sort(),
+    );
   });
 
   it('declares nothing that could overflow a 400px screen (the browser run checks the real layout)', () => {

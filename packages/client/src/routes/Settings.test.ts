@@ -9,7 +9,14 @@ import { ApiError } from '../lib/api';
 import type { Api } from '../lib/api';
 import { CONSENT_KEY, consent, soundAllowed } from '../lib/consent';
 import { createFixtureApi } from '../lib/fixtures/api';
-import { exportFileName, formatOffset, timezoneInfo } from '../lib/settings';
+import {
+  badgeMarkdown,
+  badgeUrl,
+  exportFileName,
+  formatOffset,
+  siteAddress,
+  timezoneInfo,
+} from '../lib/settings';
 import { armSound } from '../lib/sound';
 import { cuesHeard, gesture, stubAudio } from '../test/audio';
 import { forbidNetwork, mockReducedMotion, NOW, renderApp, textOf } from '../test/helpers';
@@ -63,7 +70,8 @@ describe('Settings: the README badge (Requirement 11.4)', () => {
     const panel = screen.getByRole('region', { name: 'README badge' });
     expect(badgeSwitch().checked).toBe(true);
     const text = textOf(panel);
-    expect(text).toContain('level, Vocation, Renown and the Feats you pinned');
+    expect(text).toContain('level, Vocation and Renown, the Feats you pinned and the Old Coin');
+    expect(text).toContain("login is in the picture's title");
     expect(text).toContain('neutral "unranked" badge');
     expect(text).toContain('It is off until you turn it on.');
     expect(text).toContain('Your badge is on, so it is public.');
@@ -456,5 +464,202 @@ describe('Settings helpers', () => {
     expect(info.name.length).toBeGreaterThan(0);
     expect(info.offset).toMatch(/^UTC[+-]\d\d:\d\d$/);
     expect(info.mondayLocal).toMatch(/^(Sun|Mon)/);
+  });
+});
+
+describe('Settings: the badge, ready to paste (F-37)', () => {
+  const ORIGIN = 'https://d111111abcdef8.cloudfront.net';
+  const badgeBlock = () =>
+    screen.getByRole('heading', { name: 'Put it in your README' }).parentElement as HTMLElement;
+  const field = () => screen.getByRole('textbox', { name: 'Markdown for your README' });
+
+  /** `navigator.clipboard` is missing in jsdom; give it a stand-in, or remove it again. */
+  function stubClipboard(writeText: ((text: string) => Promise<void>) | null): void {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: writeText ? { writeText } : undefined,
+    });
+  }
+  afterEach(() => Reflect.deleteProperty(navigator, 'clipboard'));
+
+  it('shows a live preview and the Markdown with the login in lower case and this site as the link', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', `${ORIGIN}/`);
+    await settings({ me: { login: 'Octo-Dev' } });
+    const image = within(badgeBlock()).getByRole('img', {
+      name: 'Your Mergescape badge, as it appears in a README',
+    });
+    expect(image.getAttribute('src')).toBe(`${ORIGIN}/badge/octo-dev.svg`);
+    expect((field() as HTMLTextAreaElement).value).toBe(
+      `[![Mergescape](${ORIGIN}/badge/octo-dev.svg)](${window.location.origin}/)`,
+    );
+    expect((field() as HTMLTextAreaElement).readOnly).toBe(true);
+    // Not "loaded live": a picture in a cache can be older than the profile.
+    expect(textOf(badgeBlock())).not.toContain('loaded live');
+    expect(textOf(badgeBlock())).toContain('it can take up to 6 hours to change');
+  });
+
+  it('copies the snippet, and says so on the page', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    const writeText = vi.fn(async () => {});
+    stubClipboard(writeText);
+    await settings();
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText).toHaveBeenCalledWith((field() as HTMLTextAreaElement).value);
+    const note = await screen.findByText('Copied. Paste it into your README.');
+    // Announced: the message sits in a polite live region.
+    expect(note.closest('[aria-live="polite"]')).not.toBeNull();
+  });
+
+  it.each([
+    ['refuses', async () => Promise.reject(new Error('denied'))],
+    ['does not have a clipboard', null],
+  ])('selects the text and says how to copy it when the browser %s', async (_name, writeText) => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    stubClipboard(writeText);
+    await settings();
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }));
+    const note = await screen.findByText(/would not copy for us/);
+    expect(note.textContent).toContain('Ctrl+C');
+    expect(note.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByText(/Copied\./)).toBeNull();
+  });
+
+  it('does not load the badge while it is off, and explains in words, as for a new profile', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    await settings({ me: { badgePublic: false } });
+    const text = textOf(badgeBlock());
+    expect(text).toContain(
+      'Your badge is off, so this address shows the neutral "unranked" badge.',
+    );
+    expect(text).toContain('The preview is not loaded while the badge is off');
+    // No request at all for the picture: it would leave an "unranked" copy in the caches.
+    expect(within(badgeBlock()).queryByRole('img')).toBeNull();
+    expect(document.querySelector(`img[src^="${ORIGIN}"]`)).toBeNull();
+    // The snippet is still there to paste.
+    expect(field()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy Markdown' })).toBeTruthy();
+    expect(textOf(screen.getByRole('region', { name: 'README badge' }))).toContain(
+      'After you do, an older copy can still be shown for up to 6 hours',
+    );
+  });
+
+  it('starts loading the picture once the badge is turned on, and stops again when it is turned off', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    await settings({ me: { badgePublic: false, login: 'Octo-Dev' } });
+    expect(within(badgeBlock()).queryByRole('img')).toBeNull();
+    await fireEvent.click(badgeSwitch());
+    const image = await within(badgeBlock()).findByRole('img');
+    expect(image.getAttribute('src')).toBe(`${ORIGIN}/badge/octo-dev.svg`);
+    expect(textOf(badgeBlock())).toContain('an older copy is being shown');
+    await fireEvent.click(badgeSwitch());
+    await waitFor(() => expect(within(badgeBlock()).queryByRole('img')).toBeNull());
+  });
+
+  it('describes the badge as yours once it is on', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    await settings({ me: { badgePublic: true } });
+    expect(textOf(badgeBlock())).toContain('This is your badge.');
+    expect(textOf(badgeBlock())).not.toContain('loaded live');
+    expect(within(badgeBlock()).getByRole('img').getAttribute('alt')).toBe(
+      'Your Mergescape badge, as it appears in a README',
+    );
+  });
+
+  it('hides the preview and says so when the build has no badge address', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', '');
+    await settings();
+    expect(within(badgeBlock()).queryByRole('img')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Markdown for your README' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy Markdown' })).toBeNull();
+    expect(textOf(badgeBlock())).toContain('The badge address is not configured in this build');
+  });
+
+  it('ignores a badge address that is not an http(s) URL', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', 'javascript:alert(1)');
+    await settings();
+    expect(within(badgeBlock()).queryByRole('img')).toBeNull();
+    expect(textOf(badgeBlock())).toContain('not configured');
+  });
+
+  it('says the preview did not load when the image fails, and keeps the snippet', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    await settings();
+    await fireEvent.error(within(badgeBlock()).getByRole('img'));
+    expect(textOf(badgeBlock())).toContain('The preview did not load.');
+    expect(field()).toBeTruthy();
+  });
+});
+
+describe('Settings: refreshing the connection (F-42) and the waiting states (F-08)', () => {
+  const SIGN_IN = 'https://api.example/auth/login';
+  const installs = () =>
+    screen.getByRole('heading', { name: 'Installations' }).parentElement as HTMLElement;
+
+  it('offers "Refresh from GitHub" through the sign-in link, and says when to use it', async () => {
+    await settings({ signInHref: SIGN_IN });
+    const link = within(installs()).getByRole('link', { name: 'Refresh from GitHub' });
+    expect(link.getAttribute('href')).toBe(SIGN_IN);
+    const text = textOf(installs());
+    expect(text).toContain("added to an organization's install");
+    expect(text).toContain('signs you in again');
+  });
+
+  it('offers no refresh link in a build with no sign-in', async () => {
+    await settings({ signInHref: null });
+    expect(within(installs()).queryByRole('link', { name: 'Refresh from GitHub' })).toBeNull();
+  });
+
+  it('says it is waiting for an administrator, with a link to the page for them', async () => {
+    await settings({ variant: 'noinstall', session: { setupAction: 'request' } });
+    expect(textOf(installs())).toContain('Waiting for an administrator to approve.');
+    expect(
+      within(installs()).getByRole('link', { name: 'Send them this page' }).getAttribute('href'),
+    ).toBe('#/admins');
+  });
+
+  it('shows only the connection notice when work was dropped (access_stale), not the setup lines as well', async () => {
+    await settings({
+      variant: 'noinstall',
+      signInHref: SIGN_IN,
+      me: { accessStale: true },
+      session: { setupAction: 'install' },
+    });
+    expect(screen.getByText('Some of your work was not counted')).toBeTruthy();
+    expect(textOf(installs())).not.toContain('GitHub says the App was just installed.');
+    expect(textOf(installs())).not.toContain('Waiting for an administrator');
+  });
+
+  it('says the connection needs a refresh after setup_action=install', async () => {
+    await settings({ signInHref: SIGN_IN, session: { setupAction: 'install' } });
+    expect(textOf(installs())).toContain('GitHub says the App was just installed.');
+  });
+});
+
+describe('badge snippet helpers', () => {
+  it('lower-cases the login and builds exactly the snippet the requirement spells out', () => {
+    expect(badgeUrl('Octo-Dev', 'https://b.example')).toBe('https://b.example/badge/octo-dev.svg');
+    expect(badgeMarkdown('Octo-Dev', 'https://b.example', 'https://me.example/app/')).toBe(
+      '[![Mergescape](https://b.example/badge/octo-dev.svg)](https://me.example/app/)',
+    );
+  });
+
+  it('has no snippet without a badge origin', () => {
+    expect(badgeUrl('octo', null)).toBeNull();
+    expect(badgeMarkdown('octo', null, 'https://me.example/')).toBeNull();
+  });
+
+  it('encodes anything that is not a plain login rather than letting it into the address', () => {
+    expect(badgeUrl('a/b?c', 'https://b.example')).toBe('https://b.example/badge/a%2Fb%3Fc.svg');
+  });
+
+  it("gives this site's address without the route, the query or index.html", () => {
+    expect(siteAddress({ origin: 'https://me.example', pathname: '/mergescape/' })).toBe(
+      'https://me.example/mergescape/',
+    );
+    expect(siteAddress({ origin: 'https://me.example', pathname: '/mergescape/index.html' })).toBe(
+      'https://me.example/mergescape/',
+    );
   });
 });

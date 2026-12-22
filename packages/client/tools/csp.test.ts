@@ -31,6 +31,33 @@ describe('buildCsp (Requirement 12.6)', () => {
     expect(() => buildCsp('ftp://files.example')).toThrow(/http\(s\)/);
   });
 
+  it('adds exactly one image origin, the badge origin, and nothing else', () => {
+    const policy = buildCsp('https://api.example', 'https://d111111abcdef8.cloudfront.net/');
+    expect(policy).toContain("img-src 'self' data: https://d111111abcdef8.cloudfront.net;");
+    // Only img-src moved: every other directive is as it was without a badge origin.
+    expect(policy.replace(' https://d111111abcdef8.cloudfront.net', '')).toBe(
+      buildCsp('https://api.example'),
+    );
+    // A path or query on the address never reaches the policy.
+    expect(buildCsp(undefined, 'https://badge.example/badge/x.svg?y=1')).toContain(
+      "img-src 'self' data: https://badge.example;",
+    );
+  });
+
+  it('has no remote image source without a badge origin', () => {
+    expect(buildCsp('https://api.example')).toContain("img-src 'self' data:;");
+    expect(buildCsp('https://api.example', '')).toContain("img-src 'self' data:;");
+    expect(buildCsp('https://api.example', '  ')).toContain("img-src 'self' data:;");
+  });
+
+  it('fails the build on a bad badge origin, and never lets it into connect-src', () => {
+    expect(() => buildCsp(undefined, 'not a url')).toThrow();
+    expect(() => buildCsp(undefined, 'ftp://files.example')).toThrow(/VITE_BADGE_ORIGIN/);
+    expect(buildCsp('https://api.example', 'https://badge.example')).toContain(
+      'connect-src https://api.example;',
+    );
+  });
+
   it('never allows inline scripts, inline styles, eval or wildcard sources', () => {
     const policy = buildCsp('https://api.example');
     expect(policy).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
@@ -47,6 +74,12 @@ describe('cspPlugin', () => {
     const hook = plugin.transformIndexHtml as { handler: (html: string) => string };
     return hook.handler(source);
   }
+
+  it('puts the badge origin into the injected policy', () => {
+    const plugin = cspPlugin('https://api.example', 'https://badge.example');
+    const hook = plugin.transformIndexHtml as { handler: (html: string) => string };
+    expect(hook.handler(html)).toContain("img-src 'self' data: https://badge.example;");
+  });
 
   it('applies to builds only, so the dev server keeps working', () => {
     expect(cspPlugin('https://api.example').apply).toBe('build');

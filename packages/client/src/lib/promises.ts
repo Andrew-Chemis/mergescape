@@ -5,11 +5,11 @@
  * the Privacy page show these same sentences, so they cannot drift apart.
  */
 export const PROMISES: readonly string[] = [
-  'We never read your code. No file contents, diffs, titles or comment text, ever.',
+  "We never read your code. Titles, comment text and diffs can arrive with GitHub's notifications; we drop them before anything is saved.",
   'We store counts and timestamps only.',
   'You can export or delete everything in one click.',
   "The App can't write to GitHub.",
-  "Activity from people who haven't signed in is discarded.",
+  "Activity from people who haven't signed in is discarded. The one trace is their numeric id on a pull request that a player is on.",
   'Mergescape is a game, not a performance-review tool. There is no manager view.',
 ];
 

@@ -302,6 +302,11 @@ export function apiOrigin(): string | null {
   return normalizeOrigin(import.meta.env.VITE_API_ORIGIN);
 }
 
+/** The origin the README badge is served from, from `VITE_BADGE_ORIGIN`, or null when unset or invalid. */
+export function badgeOrigin(): string | null {
+  return normalizeOrigin(import.meta.env.VITE_BADGE_ORIGIN);
+}
+
 export interface HttpApiOptions {
   origin: string;
   getToken?: () => string | null;

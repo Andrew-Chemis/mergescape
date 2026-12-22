@@ -33,9 +33,11 @@
 
   interface Props {
     session: Session;
+    /** The api's sign-in URL, which is also how the player's list of installs is read again. Null without a backend. */
+    signInHref?: string | null;
   }
 
-  let { session }: Props = $props();
+  let { session, signInHref = null }: Props = $props();
 
   const me = $derived(session.me);
   const last = $derived(session.lastEntry);
@@ -89,6 +91,64 @@
 
     {#if me.accessStale}
       <ConnectionNotice />
+    {:else if !installed}
+      <section class="panel cta" aria-labelledby="install-heading">
+        <h2 id="install-heading">Install Mergescape on your repositories</h2>
+        {#if session.setupAction === 'request'}
+          <p class="waiting" role="status">
+            <b>Waiting for an administrator to approve.</b> You asked for approval, so nothing is
+            connected yet.
+            <a href="#/admins">Send them this page</a> so they can see exactly what they are agreeing
+            to.
+          </p>
+        {:else if session.setupAction === 'install'}
+          <p class="waiting" role="status">
+            <b>GitHub says the App is installed.</b> Mergescape reads where it is installed when you sign
+            in, so it needs a refresh to see it.
+          </p>
+        {/if}
+        <p>
+          Your character only hears about the repositories you send it to. Pick the ones you want
+          counted; you can change your mind on GitHub at any time.
+        </p>
+        <p class="dim">
+          It only listens: it reads the facts of your work, such as counts and times, and nothing
+          else. It cannot comment, merge or push.
+        </p>
+        <div class="row actions">
+          <a class="btn primary" href={installUrl()} target="_blank" rel="noopener noreferrer">
+            Install the GitHub App
+          </a>
+          <button type="button" class="btn" onclick={() => void session.refresh()}>
+            I installed it, check again
+          </button>
+          {#if signInHref}
+            <a class="btn" href={signInHref}>Refresh from GitHub</a>
+          {/if}
+        </div>
+        {#if signInHref}
+          <p class="dim small">
+            "Check again" only re-reads what Mergescape already knows. If you were added to an
+            organization's install, or it still shows nothing, use "Refresh from GitHub": it signs
+            you in again to read where the App is installed.
+          </p>
+        {/if}
+        {#if session.setupAction !== 'request'}
+          <p class="dim small">
+            Not yours to approve? <a href="#/admins">Send an administrator this page</a>.
+          </p>
+        {/if}
+      </section>
+    {:else if session.setupAction === 'request'}
+      <p class="note" role="status">
+        <b>Waiting for an administrator to approve.</b> What you asked for is not connected yet.
+        <a href="#/admins">Send them this page</a> so they can see what they are agreeing to.
+      </p>
+    {:else if session.setupAction === 'install' && signInHref}
+      <p class="note" role="status">
+        You just changed what is connected on GitHub. If it is not listed in
+        <a href="#/settings">Settings</a>, <a href={signInHref}>refresh from GitHub</a>.
+      </p>
     {/if}
 
     {#if me.lastWeek}
@@ -105,6 +165,13 @@
       look={look ?? undefined}
       who={heroSpoken(me)}
     />
+
+    {#if installed && !hasEvents}
+      <p class="note watching">
+        Mergescape is watching your repositories. Opening a pull request, reviewing one or merging
+        one wakes your character.
+      </p>
+    {/if}
 
     <div class="row panels">
       <section class="panel grow trip" aria-labelledby="trip-heading">
@@ -142,28 +209,6 @@
         <a href="#/forge">Open the Forge</a>
       </p>
     {/each}
-
-    {#if !installed}
-      <section class="panel cta" aria-labelledby="install-heading">
-        <h2 id="install-heading">Install Mergescape on your repositories</h2>
-        <p>
-          Your character only hears about the repositories you send it to. Pick the ones you want
-          counted; you can change your mind on GitHub at any time.
-        </p>
-        <p class="dim">
-          It only listens: it reads the facts of your work, such as counts and times, and nothing
-          else. It cannot comment, merge or push.
-        </p>
-        <div class="row actions">
-          <a class="btn primary" href={installUrl()} target="_blank" rel="noopener noreferrer">
-            Install the GitHub App
-          </a>
-          <button type="button" class="btn" onclick={() => void session.refresh()}>
-            I installed it, check again
-          </button>
-        </div>
-      </section>
-    {/if}
 
     <div class="row panels">
       <section class="panel grow" aria-labelledby="run-heading">
@@ -265,6 +310,16 @@
 
   .actions {
     margin-top: 12px;
+  }
+
+  .small {
+    font-size: 12.5px;
+  }
+
+  .waiting {
+    padding: 8px 12px;
+    border-left: 3px solid var(--gold);
+    background: var(--row);
   }
 
   .level .xp-line {

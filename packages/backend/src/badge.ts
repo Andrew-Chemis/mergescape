@@ -17,8 +17,15 @@ import { FEATS } from '@mergescape/shared';
 import type { FeatCategory } from '@mergescape/shared';
 import type { Vocation } from './api-types';
 
-/** `Cache-Control` of every badge, unranked ones included: six hours (Requirement 11.1 and 11.3). */
+/** `Cache-Control` of a real badge: six hours (Requirement 11.1). */
 export const BADGE_CACHE_CONTROL = 'public, max-age=21600';
+
+/**
+ * `Cache-Control` of the neutral unranked badge: five minutes (Requirement 11.3). A player who turns their badge on
+ * should not wait six hours behind the unranked copy the same address served a moment ago. The CloudFront cache
+ * policy (min TTL 0, max TTL one day) honours it.
+ */
+export const UNRANKED_CACHE_CONTROL = 'public, max-age=300';
 
 /** `Content-Type` of a badge. */
 export const BADGE_CONTENT_TYPE = 'image/svg+xml; charset=utf-8';

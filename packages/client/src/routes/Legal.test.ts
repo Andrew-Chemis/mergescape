@@ -6,9 +6,12 @@ import { screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { MOGUL_DISCLAIMER } from '@mergescape/shared';
 import { LEGAL_UPDATED, PROMISES, RESPONSIBLE_PERSON } from '../lib/promises';
+import { CONTACT_EMAIL } from '../lib/settings';
 import { forbidNetwork, renderApp, textOf } from '../test/helpers';
 import cookiesMd from '../../../../COOKIES.md?raw';
 import privacyMd from '../../../../PRIVACY.md?raw';
+import readmeMd from '../../../../README.md?raw';
+import securityMd from '../../../../SECURITY.md?raw';
 import termsMd from '../../../../TERMS.md?raw';
 
 forbidNetwork();
@@ -39,7 +42,7 @@ describe('Privacy', () => {
 
   it('uses the plain-words promise from the design, word for word', () => {
     expect(PROMISES.slice(0, 4).join(' ')).toBe(
-      "We never read your code. No file contents, diffs, titles or comment text, ever. We store counts and timestamps only. You can export or delete everything in one click. The App can't write to GitHub.",
+      "We never read your code. Titles, comment text and diffs can arrive with GitHub's notifications; we drop them before anything is saved. We store counts and timestamps only. You can export or delete everything in one click. The App can't write to GitHub.",
     );
   });
 
@@ -139,14 +142,23 @@ describe('links to the legal pages', () => {
     expect(landing).toEqual([...PROMISES]);
   });
 
-  it('Settings links to all three', async () => {
+  it('Settings links to all three, to Help and the administrator page, the source and the scoring rules', async () => {
     await renderApp({ hash: '#/settings' });
     const legal = screen.getByRole('region', { name: 'The small print' });
     expect(
       within(legal)
         .getAllByRole('link')
         .map((a) => a.getAttribute('href')),
-    ).toEqual(['#/privacy', '#/terms', '#/cookies']);
+    ).toEqual([
+      '#/privacy',
+      '#/terms',
+      '#/cookies',
+      '#/help',
+      '#/admins',
+      'https://github.com/Andrew-Chemis/mergescape',
+      'https://github.com/Andrew-Chemis/mergescape/blob/main/packages/shared/src/score.ts',
+      `mailto:${CONTACT_EMAIL}`,
+    ]);
   });
 });
 
@@ -256,12 +268,57 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
     }
   });
 
-  it('say that people who have not signed in are discarded, with the review-record exception', async () => {
+  it('say that people who have not signed in are discarded, and name every number kept about them', async () => {
     await renderApp({ hash: '#/privacy' });
     expect(pageText()).toContain('dropped before it is saved');
-    expect(pageText()).toContain('One narrow exception');
     expect(privacyMd).toContain("Activity from people who haven't signed in is discarded");
-    expect(privacyMd).toContain('There is one narrow exception');
+    const others = textOf(screen.getByRole('region', { name: "People who haven't signed in" }));
+    const mdOthers = privacyMd.slice(privacyMd.indexOf("## People who haven't signed in"));
+    for (const [where, text] of [
+      ['Privacy', others],
+      ['PRIVACY.md', mdOthers],
+    ] as const) {
+      // The reviewer, and the author and merger of the pull request, and the installation's account.
+      expect(text, where).toMatch(/exceptions/);
+      expect(text, where).toMatch(/author/);
+      expect(text, where).toMatch(/merged it|merger/);
+      expect(text, where).toMatch(/reviewer/);
+      expect(text, where).toMatch(/account/);
+    }
+    // The promise says so too, on Landing and in PRIVACY.md.
+    expect(PROMISES.join(' ')).toContain('The one trace is their numeric id on a pull request');
+    // The legal reasons name them, not only reviewers.
+    const reasons = textOf(screen.getByRole('region', { name: 'Our legal reasons' }));
+    expect(reasons).toContain('the author, the merger and each reviewer');
+    expect(privacyMd).toContain('the author, the merger and each reviewer');
+  });
+
+  it('list the body fingerprint and the credit ledger (7 days) and the login among the stored data', async () => {
+    await renderApp({ hash: '#/privacy' });
+    const stored = textOf(screen.getByRole('region', { name: 'What we store' }));
+    for (const [where, text] of [
+      ['Privacy', stored],
+      ['PRIVACY.md', privacyMd],
+    ] as const) {
+      expect(text, where).toContain('SHA-256');
+      expect(text, where).toMatch(/credit ledger/);
+      expect(text, where).toContain('GitHub login');
+    }
+    const kept = textOf(screen.getByRole('region', { name: 'How long we keep it' }));
+    expect(kept).toContain('Webhook delivery ids, body fingerprints and the credit ledger');
+    expect(privacyMd).toContain('Webhook delivery ids, body fingerprints and the credit ledger');
+  });
+
+  it('say the App can read pull request diffs and commits in principle, and never asks for them', async () => {
+    await renderApp({ hash: '#/privacy' });
+    const never = textOf(screen.getByRole('region', { name: 'What we never store' }));
+    for (const text of [never, privacyMd]) {
+      expect(text).toContain('diffs and commits');
+      expect(text).toContain('never asks for them');
+    }
+    for (const doc of [readmeMd, securityMd]) {
+      expect(doc).toMatch(/diffs and commits|diffs, commits/);
+    }
   });
 
   it('Terms and TERMS.md agree on the age, the as-is terms, the satire line and the governing law', async () => {
@@ -296,6 +353,7 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
       'mergescape.mogulSeen',
       'mergescape.lastWeekSeen',
       'mergescape.consent',
+      'mergescape.setup',
     ]) {
       expect(page, key).toContain(key);
       expect(cookiesMd, key).toContain(key);
@@ -321,5 +379,42 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
     expect(privacyMd).toContain('TERMS.md');
     expect(termsMd).toContain('PRIVACY.md');
     expect(cookiesMd).toContain('PRIVACY.md');
+  });
+});
+
+describe('the contact address', () => {
+  it('is shown on Privacy and Terms as a mail link, and written in PRIVACY.md, TERMS.md and SECURITY.md', async () => {
+    for (const hash of ['#/privacy', '#/terms']) {
+      const view = await renderApp({ hash });
+      const link = within(screen.getByRole('region', { name: 'Contact' })).getByRole('link', {
+        name: CONTACT_EMAIL as string,
+      });
+      expect(link.getAttribute('href'), hash).toBe(`mailto:${CONTACT_EMAIL}`);
+      view.unmount();
+    }
+    for (const [name, doc] of Object.entries({ privacyMd, termsMd, securityMd })) {
+      expect(doc, name).toContain(`[${CONTACT_EMAIL}](mailto:${CONTACT_EMAIL})`);
+    }
+  });
+
+  it('SECURITY.md keeps private reporting as the first route and says never to use a public issue', () => {
+    expect(securityMd.indexOf('private vulnerability reporting')).toBeLessThan(
+      securityMd.indexOf(CONTACT_EMAIL as string),
+    );
+    expect(securityMd).toContain('Do not put the details of a vulnerability in a public issue.');
+  });
+});
+
+describe('the session-storage word', () => {
+  it('Privacy, PRIVACY.md, the Cookies page and COOKIES.md all say it lives in session storage until the tab closes', async () => {
+    for (const hash of ['#/privacy', '#/cookies']) {
+      const view = await renderApp({ hash });
+      expect(textOf(screen.getByRole('main')), hash).toContain('session storage');
+      view.unmount();
+    }
+    expect(privacyMd).toContain('lives in session storage until you close the tab');
+    expect(cookiesMd).toContain(
+      'one short note in session storage, which goes when you close the tab',
+    );
   });
 });

@@ -59,6 +59,11 @@
   /** What the last collected order made. */
   let made = $state<GearPiece | null>(null);
 
+  /** The piece just collected while it still sits in the inventory: it counts for nothing until it is worn. */
+  const waiting = $derived(
+    made && me?.inventory.some((piece) => piece.id === made?.id) ? made : null,
+  );
+
   const gearPower = $derived(wornPower(Object.values(worn), me?.gear.setBonus ?? 0));
   const setTier = $derived.by(() => {
     const pieces = Object.values(worn);
@@ -229,6 +234,18 @@
         <p class="ok row">
           {#if made}<GearSprite piece={made} scale={2} capeColor={capeHex} />{/if}
           <span>{notice}</span>
+          {#if waiting}
+            <span>It is not equipped yet, so it adds no Power.</span>
+            <button
+              type="button"
+              class="btn small primary"
+              disabled={working}
+              aria-label="Equip now: {pieceName(waiting)}"
+              onclick={() => void equip(waiting)}
+            >
+              Equip now
+            </button>
+          {/if}
         </p>
       {/if}
     </div>

@@ -13,13 +13,21 @@ export type Route =
   | { name: 'privacy' }
   | { name: 'terms' }
   | { name: 'cookies' }
+  | { name: 'help' }
+  | { name: 'admins' }
   | { name: 'welcome' }
   | { name: 'not-found'; path: string };
 
 export type RouteName = Route['name'];
 
 /** The routes that are plain text and open without signing in (Landing links to them). */
-export const PUBLIC_ROUTES: readonly RouteName[] = ['privacy', 'terms', 'cookies'];
+export const PUBLIC_ROUTES: readonly RouteName[] = [
+  'privacy',
+  'terms',
+  'cookies',
+  'help',
+  'admins',
+];
 
 /** Normalises a location hash such as `#/log/?page=2` to a path such as `/log`. */
 export function normalizePath(hash: string): string {
@@ -60,6 +68,10 @@ export function parseHash(hash: string): Route {
       return { name: 'terms' };
     case '/cookies':
       return { name: 'cookies' };
+    case '/help':
+      return { name: 'help' };
+    case '/admins':
+      return { name: 'admins' };
     case '/welcome':
       return { name: 'welcome' };
     default:
@@ -82,5 +94,7 @@ export const ROUTE_TITLES: Readonly<Record<Exclude<RouteName, 'not-found'>, stri
   privacy: 'Privacy',
   terms: 'Terms',
   cookies: 'Cookies',
+  help: 'Help',
+  admins: 'For administrators',
   welcome: 'Welcome',
 };

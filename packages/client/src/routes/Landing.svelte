@@ -2,9 +2,11 @@
   import Breakdown from '../lib/components/Breakdown.svelte';
   import Hero from '../lib/components/Hero.svelte';
   import type { HeroLook } from '../lib/hero';
+  import ExtLink from '../lib/components/ExtLink.svelte';
   import { formatGain, monsterLabel, summarize } from '../lib/format';
   import { PROMISES } from '../lib/promises';
   import { sampleKill } from '../lib/sample';
+  import { REPO_URL, SCORER_URL } from '../lib/settings';
 
   interface Props {
     /** The api's `/auth/login` URL, or null when this build has no backend. */
@@ -32,14 +34,17 @@
     {
       title: 'Sign in with GitHub',
       text: 'One click. We learn your numeric GitHub id and your login, nothing else.',
+      admin: false,
     },
     {
       title: 'Install the App on your repositories',
       text: 'Pick the repositories you want counted. The App is read-only: pull request metadata and nothing more.',
+      admin: true,
     },
     {
       title: 'Merge something',
       text: 'Your character sleeps until real work wakes it. Open the tab whenever you like; nothing needs you.',
+      admin: false,
     },
   ];
 </script>
@@ -53,6 +58,10 @@
       <p class="tagline">
         Pull requests are monsters. Your real reviews and merges are the only way to gain
         experience, on Diablo II's level curve, with every number explained.
+      </p>
+      <p class="free">
+        Free and open source. <ExtLink href={REPO_URL}>Read the code</ExtLink> and the
+        <ExtLink href={SCORER_URL}>scoring rules</ExtLink>.
       </p>
       {#if notice}
         <p class="notice" role="status">{notice}</p>
@@ -81,6 +90,11 @@
           <span class="n num" aria-hidden="true">{index + 1}</span>
           <h3>{step.title}</h3>
           <p>{step.text}</p>
+          {#if step.admin}
+            <p class="aside">
+              Need an administrator to say yes? <a href="#/admins">Send them this page</a>.
+            </p>
+          {/if}
         </li>
       {/each}
     </ol>
@@ -95,7 +109,9 @@
     </ul>
     <p class="legal">
       Read the full <a href="#/privacy">Privacy</a> page, the <a href="#/terms">Terms</a> and the
-      <a href="#/cookies">Cookies</a> page.
+      <a href="#/cookies">Cookies</a> page. Questions? See <a href="#/help">Help</a>, or the page
+      for
+      <a href="#/admins">administrators</a>.
     </p>
   </section>
 
@@ -145,6 +161,13 @@
 
   .tagline {
     color: var(--fg);
+  }
+
+  .free,
+  .aside {
+    margin: 0;
+    font-size: 13px;
+    color: var(--fg-dim);
   }
 
   .notice {

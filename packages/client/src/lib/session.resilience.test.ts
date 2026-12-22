@@ -8,7 +8,7 @@ import { ApiError } from './api';
 import type { Api } from './api';
 import { createFixtureApi } from './fixtures/api';
 import { fixtureInstallations, fixtureLogEntries, fixtureMe } from './fixtures/state';
-import { POLL_MAX_PAGES, REPLAY_WINDOW_MS, Session } from './session.svelte';
+import { DEFAULT_POLL_MS, POLL_MAX_PAGES, REPLAY_WINDOW_MS, Session } from './session.svelte';
 import type { SessionOptions } from './session.svelte';
 import type { LogEntry, LogResponse, MeResponse } from './types';
 
@@ -412,5 +412,156 @@ describe('the poll and a burst of Combat Log rows', () => {
     await session.refresh();
     expect(session.entries).toHaveLength(7);
     expect(session.nextCursor).toBeNull();
+  });
+});
+
+describe('the game cannot be reached (F-56)', () => {
+  /** The fixture api whose profile read fails while `state.down` is set, with the given error. */
+  function flaky(error: () => ApiError = () => new ApiError(0, 'Could not reach the server.')) {
+    const base = createFixtureApi({ now: NOW });
+    const state = { down: false };
+    const api: Api = {
+      ...base,
+      async me() {
+        if (state.down) throw error();
+        return base.me();
+      },
+      async getWeek() {
+        if (state.down) throw error();
+        return base.getWeek();
+      },
+    };
+    return { api, state };
+  }
+
+  it('keeps one failed refresh silent, and tells the player after two in a row', async () => {
+    const { api, state } = flaky();
+    const session = await ready(api);
+    state.down = true;
+    await session.refresh();
+    expect(session.unreachable).toBe(false);
+    await session.refresh();
+    expect(session.unreachable).toBe(true);
+    // What was on screen stays: the notice is only a warning.
+    expect(session.status).toBe('ready');
+    expect(session.me).not.toBeNull();
+  });
+
+  it('clears the notice on the next success', async () => {
+    const { api, state } = flaky();
+    const session = await ready(api);
+    state.down = true;
+    await session.refresh();
+    await session.refresh();
+    state.down = false;
+    await session.refresh();
+    expect(session.unreachable).toBe(false);
+  });
+
+  it('counts failures in a row: a success in between starts the count again', async () => {
+    const { api, state } = flaky();
+    const session = await ready(api);
+    state.down = true;
+    await session.refresh();
+    state.down = false;
+    await session.refresh();
+    state.down = true;
+    await session.refresh();
+    expect(session.unreachable).toBe(false);
+    await session.refresh();
+    expect(session.unreachable).toBe(true);
+  });
+
+  it('counts a server error the same as a lost connection', async () => {
+    const { api, state } = flaky(() => new ApiError(503, 'The server answered 503.'));
+    const session = await ready(api);
+    state.down = true;
+    await session.refresh();
+    await session.refresh();
+    expect(session.unreachable).toBe(true);
+  });
+
+  it('leaves a rejected token to its own handling: signed out, no notice', async () => {
+    const { api, state } = flaky(() => new ApiError(401, 'no', 'unauthorized'));
+    const onUnauthorized = vi.fn();
+    const session = await ready(api, { onUnauthorized });
+    state.down = true;
+    await session.refresh();
+    await session.refresh();
+    expect(session.status).toBe('signed-out');
+    expect(session.expired).toBe(true);
+    expect(session.unreachable).toBe(false);
+    expect(onUnauthorized).toHaveBeenCalled();
+  });
+
+  it('polls every 15 seconds, so a lost connection shows after the second poll and not before', async () => {
+    vi.useFakeTimers({ now: NOW });
+    const { api, state } = flaky();
+    const session = await ready(api, { pollMs: DEFAULT_POLL_MS });
+    const stop = session.startPolling();
+    state.down = true;
+    await vi.advanceTimersByTimeAsync(DEFAULT_POLL_MS);
+    expect(session.unreachable).toBe(false);
+    await vi.advanceTimersByTimeAsync(DEFAULT_POLL_MS);
+    expect(session.unreachable).toBe(true);
+    stop();
+  });
+
+  it('adds no failures while the tab is hidden, and forgets a lone failure from before it was hidden', async () => {
+    vi.useFakeTimers({ now: NOW });
+    const { api, state } = flaky();
+    const session = await ready(api, { pollMs: 1000 });
+    const stop = session.startPolling();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    state.down = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session.unreachable).toBe(false);
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(session.unreachable).toBe(false);
+    // Back in view: that is the first failure of a new run, not the second of the old one.
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.unreachable).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session.unreachable).toBe(true);
+    stop();
+    visibility.mockRestore();
+  });
+
+  it('keeps an open notice while hidden, and clears it on the first success after the tab is shown', async () => {
+    vi.useFakeTimers({ now: NOW });
+    const { api, state } = flaky();
+    const session = await ready(api, { pollMs: 1000 });
+    const stop = session.startPolling();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    state.down = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(session.unreachable).toBe(true);
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(session.unreachable).toBe(true);
+    state.down = false;
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.unreachable).toBe(false);
+    stop();
+    visibility.mockRestore();
+  });
+
+  it('is not set by a failed read of one screen (the Run), which is not a background refresh', async () => {
+    const { api, state } = flaky();
+    const session = await ready(api);
+    state.down = true;
+    const failing = vi.spyOn(api, 'getWeek');
+    await session.refreshWeek();
+    await session.refreshWeek();
+    await session.refreshWeek();
+    expect(failing).toHaveBeenCalledTimes(3);
+    expect(session.unreachable).toBe(false);
   });
 });

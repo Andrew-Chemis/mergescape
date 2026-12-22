@@ -12,11 +12,13 @@ HTMLCanvasElement.prototype.getContext = (() =>
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   // Tests that pretend to prefer reduced motion define matchMedia; jsdom has none of its own.
   Reflect.deleteProperty(window, 'matchMedia');
   window.history.replaceState(null, '', '/');
   window.localStorage.clear();
+  window.sessionStorage.clear();
   // The sound engine is a module-level singleton: forget any gesture, context or listener a test made.
   sound.reset();
 });

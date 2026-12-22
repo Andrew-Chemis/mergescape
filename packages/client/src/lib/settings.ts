@@ -43,3 +43,45 @@ export function timezoneInfo(now: Date = new Date()): TimezoneInfo {
   });
   return { name, offset: formatOffset(now.getTimezoneOffset()), mondayLocal };
 }
+
+/**
+ * The address people can write to, shown on Help, For administrators, Privacy, Terms and Settings. It is
+ * one constant so that changing it is one edit; set it to `undefined` to hide every mention of it.
+ */
+export const CONTACT_EMAIL: string | undefined = 'mergescape@andrewchemis.dev';
+
+/** Where the code, the scorer, the constants and the issue tracker live. All public. */
+export const REPO_URL = 'https://github.com/Andrew-Chemis/mergescape';
+export const SCORER_URL = `${REPO_URL}/blob/main/packages/shared/src/score.ts`;
+export const CONSTANTS_URL = `${REPO_URL}/blob/main/packages/shared/src/constants.ts`;
+export const NORMALIZE_URL = `${REPO_URL}/blob/main/packages/shared/src/normalize.ts`;
+export const SCHEMA_URL = `${REPO_URL}/blob/main/packages/backend/src/schema.ts`;
+export const SECURITY_URL = `${REPO_URL}/blob/main/SECURITY.md`;
+export const ISSUES_URL = `${REPO_URL}/issues/new/choose`;
+
+/**
+ * The Markdown a player pastes into a README: the badge image, linking back to this site. The login is
+ * lowercased, as the badge address is. Null when this build has no badge origin to point at.
+ */
+export function badgeMarkdown(
+  login: string,
+  badgeOrigin: string | null,
+  siteAddress: string,
+): string | null {
+  const image = badgeUrl(login, badgeOrigin);
+  return image === null ? null : `[![Mergescape](${image})](${siteAddress})`;
+}
+
+/** `<badge origin>/badge/<login>.svg`, or null without a badge origin. */
+export function badgeUrl(login: string, badgeOrigin: string | null): string | null {
+  return badgeOrigin === null
+    ? null
+    : `${badgeOrigin}/badge/${encodeURIComponent(login.toLowerCase())}.svg`;
+}
+
+/** This site's own address without the route, the query or a trailing `index.html`. */
+export function siteAddress(
+  location: Pick<Location, 'origin' | 'pathname'> = window.location,
+): string {
+  return `${location.origin}${location.pathname.replace(/index\.html$/, '')}`;
+}
