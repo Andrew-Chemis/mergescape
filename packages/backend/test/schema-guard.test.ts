@@ -202,7 +202,10 @@ describe('the guard rejects an attribute outside the allow-list, whatever the it
       await db.put(
         kind,
         { PK: `${kind}#1`, SK: kind === 'PROFILE' ? 'PROFILE' : 'META' },
-        Object.fromEntries(ALLOWED_ATTRIBUTES[kind].map((name) => [name, 1])),
+        // DynamoDB accepts only strings for the index keys.
+        Object.fromEntries(
+          ALLOWED_ATTRIBUTES[kind].map((name) => [name, name.startsWith('GSI1') ? 'x' : 1]),
+        ),
       );
     }
     expect(fake.size).toBe(KINDS.length);

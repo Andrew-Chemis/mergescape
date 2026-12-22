@@ -79,6 +79,17 @@ The Zone exponent should not change once people have levels.
 - **Svelte files are type-checked, linted and format-checked.** `svelte-check` types them, `eslint-plugin-svelte` lints them and `prettier-plugin-svelte` formats them (added in task 9, pinned in the catalog). Task 1 had left both plugins out to keep dependencies minimal until real components existed.
 - **`@eslint/js`** is the only dependency beyond the agreed list. It supplies ESLint's recommended rule set for the flat config.
 
+## Backend tests on the AWS Emulator (2026-12-22)
+
+Requirement 18.3 asks for the backend tests to run against a real DynamoDB. They run against the AWS Emulator, not DynamoDB Local: it is a native program, so nobody needs Docker or Java, and it behaves more like the service (it enforces throughput, item size and TTL).
+
+- **One suite, two ways to run it.** `FakeDynamo` stays, so `pnpm test` works anywhere. With the emulator running, each call goes to both, the handlers get the emulator's answer, and any difference fails the test. That tests the handlers on DynamoDB and proves the stand-in for the runs without it. The first run found the stand-in wrong about full pages, 1 MB pages, item size, index key types and undefined attributes.
+- **The table comes from the CDK template snapshot**, with two changes: high capacity, because the emulator throttles at the stack's 5 units, and no TTL, because it expires items by the real clock while the tests' clock is a fixed week.
+- **Tests on fake timers get the stand-in's answers**, and the emulator's are compared afterwards, because a real socket does not wait for a simulated clock.
+- **CI pins the version and SHA-256**, and runs it with telemetry off.
+
+Calls go to the emulator one at a time, in the order the stand-in took them, so races are tested as interleaved requests, not as simultaneous writes inside DynamoDB.
+
 ## Release readiness (task 19)
 
 - **Coverage is enforced from the root.** Under Vitest projects the coverage options are root-level only, so `vitest.config.ts` has glob-scoped thresholds per package and `pnpm test` runs with `--coverage`. Floors: `shared` 95 % lines and 100 % branches on `score.ts` (Requirement 4.10), `backend` 90 % lines, `client` 90 % lines. They sit a few points under the numbers at the time of writing so a real drop fails CI without blocking small changes; raise them as the packages grow.

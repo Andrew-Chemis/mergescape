@@ -247,5 +247,5 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 
 1. THE repository SHALL be a single pnpm workspace with packages `shared`, `backend`, `client`, `infra`, all TypeScript strict.
 2. THE CI SHALL run `pnpm lint`, `pnpm test` and `pnpm build` on every pull request and SHALL fail on coverage below the thresholds in Requirement 4.10.
-3. THE backend handlers SHALL be covered by fixture-driven integration tests against DynamoDB Local using recorded GitHub webhook payloads.
+3. THE backend handlers SHALL be covered by fixture-driven integration tests against DynamoDB in the AWS Emulator (no Docker, no AWS account) using recorded GitHub webhook payloads.
 4. THE repository SHALL be MIT licensed and its README SHALL link the App manifest, the scorer, Privacy and Terms.

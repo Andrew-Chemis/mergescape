@@ -1,5 +1,6 @@
 /**
- * An in-memory stand-in for DynamoDB, used instead of DynamoDB Local (no docker in this environment).
+ * An in-memory stand-in for DynamoDB, used when the run has no AWS Emulator (`emulator.ts`), and
+ * checked against it, call by call, when it has one.
  *
  * It sits behind the same `DynamoDBDocumentClient.send(command)` interface the repository uses and
  * understands the lib-dynamodb command objects (`PutCommand`, `GetCommand`, `UpdateCommand`,
@@ -14,7 +15,10 @@
  *   `REMOVE`; `DELETE` from sets), including nested document paths
  * - upsert-on-update, conditional failures (`ConditionalCheckFailedException`), `ReturnValues`
  *   (`NONE`, `ALL_OLD`, `ALL_NEW`) and `LastEvaluatedKey` pagination, `ScanIndexForward`, `Limit`
- * - the validation errors that catch real bugs: undefined values, NaN / Infinity, empty sets, unused or
+ *   and the 1 MB page
+ * - the marshaller's own refusals (nested undefined values, NaN / Infinity, unsafe integers, empty sets), and
+ *   its silent drop of an undefined top-level attribute
+ * - the validation errors that catch real bugs: items over 400 KB, index keys that are not strings, unused or
  *   missing `#name` / `:value` placeholders, unaliased reserved words, overlapping update paths
  *   (`ADD x` with `DELETE x` in one call), writes to key attributes, missing key attributes
  * - an optional IAM-style allow-list of operations so a test can prove a handler never calls an API its
@@ -28,8 +32,7 @@
  * - provisioned capacity and throttling (`ProvisionedThroughputExceededException`), consumed-capacity
  *   accounting, and the SDK's retry behaviour
  * - TTL deletion in the background: expired items stay readable until `expireTtl(nowSeconds)` is called
- * - eventual consistency (every read is strongly consistent), the 1 MB page limit on Query and the
- *   400 KB item size limit
+ * - eventual consistency (every read is strongly consistent)
  * - transactions, streams, `BatchGetItem`, filter and projection expressions, `IN` and `BETWEEN`
  * - GSI propagation delay (the GSI is a view computed at query time)
  * - DynamoDB's 38-digit decimal numbers (JS doubles are used), binary and NULL types, and the full
@@ -50,6 +53,7 @@ import {
   ScanCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { EMULATOR_ENDPOINT, LocalMirror } from './emulator';
 
 export type Item = Record<string, unknown>;
 
@@ -107,6 +111,11 @@ function conditionFailed(): ConditionalCheckFailedException {
   });
 }
 
+/** lib-dynamodb's marshaller refuses a value before anything is sent, with a plain `Error`. */
+function unmarshallable(message: string): Error {
+  return new Error(message);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Values
 // ---------------------------------------------------------------------------------------------
@@ -117,23 +126,26 @@ function isPlainObject(value: unknown): value is Item {
   );
 }
 
-/** Reject anything lib-dynamodb's marshaller would reject (or silently corrupt). */
+/** Reject what lib-dynamodb's marshaller rejects, and the mixed sets it passes on for DynamoDB to reject. */
 function validateValue(value: unknown, where: string): void {
   if (value === undefined) {
-    throw validation(`Undefined value at ${where} (the marshaller rejects undefined)`);
+    throw unmarshallable(`Undefined value at ${where}`);
   }
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return;
   }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) {
-      throw validation(`Non-finite number at ${where}`);
+      throw unmarshallable(`Non-finite number at ${where}`);
+    }
+    if (Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+      throw unmarshallable(`Unsafe integer at ${where}`);
     }
     return;
   }
   if (value instanceof Set) {
     if (value.size === 0) {
-      throw validation(`Empty set at ${where}`);
+      throw unmarshallable(`Empty set at ${where}`);
     }
     const kinds = new Set([...value].map((entry) => typeof entry));
     if (kinds.size !== 1 || (!kinds.has('number') && !kinds.has('string'))) {
@@ -151,7 +163,54 @@ function validateValue(value: unknown, where: string): void {
     }
     return;
   }
-  throw validation(`Unsupported value of type ${typeof value} at ${where}`);
+  throw unmarshallable(`Unsupported value of type ${typeof value} at ${where}`);
+}
+
+const MAX_ITEM_BYTES = 400 * 1024;
+const MAX_PAGE_BYTES = 1024 * 1024;
+
+/** An item's size, near enough for the two limits above. */
+function itemBytes(item: Item): number {
+  return Buffer.byteLength(
+    JSON.stringify(item, (_, value: unknown) => (value instanceof Set ? [...value] : value)),
+  );
+}
+
+/**
+ * The first page of `matches`: up to `limit` items, ending early with the item that takes it to 1 MB. As in
+ * DynamoDB, a page that stopped for either reason has a `last` item to go on from even when nothing follows it.
+ */
+function firstPage(matches: Item[], limit: unknown): { page: Item[]; last: Item | undefined } {
+  if (limit !== undefined && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1)) {
+    throw validation('Limit must be a positive integer');
+  }
+  const page: Item[] = [];
+  let bytes = 0;
+  for (const item of matches) {
+    page.push(item);
+    bytes += itemBytes(item);
+    if (page.length === limit || bytes >= MAX_PAGE_BYTES) {
+      return { page, last: item };
+    }
+  }
+  return { page, last: undefined };
+}
+
+/** What DynamoDB checks of a whole item before it stores it. The size is close, not exact. */
+function validateItem(item: Item): void {
+  for (const name of INDEX_ATTRIBUTES) {
+    if (name in item && typeof item[name] !== 'string') {
+      throw validation(`One or more parameter values were invalid: Type mismatch for ${name}`);
+    }
+  }
+  if (itemBytes(item) > MAX_ITEM_BYTES) {
+    throw validation('Item size has exceeded the maximum allowed size');
+  }
+}
+
+/** The marshaller drops an attribute of the item itself that is undefined, and refuses one nested in it. */
+function withoutUndefined(item: Item): Item {
+  return Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined));
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -811,6 +870,7 @@ function applyUpdate(
     delete parent[key];
   }
   validateValue(next, 'item');
+  validateItem(next);
   return next;
 }
 
@@ -826,11 +886,23 @@ interface CommandLike {
   input: Record<string, unknown>;
 }
 
+/** Refusals the emulator has no equivalent for: IAM, and what the fake chose not to implement. */
+function isFakeOnly(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'AccessDeniedException' ||
+      error.name === 'UnsupportedOperation' ||
+      error.message.includes('not supported by the fake'))
+  );
+}
+
 export class FakeDynamo {
   private readonly table: string;
   private readonly allowed: ReadonlySet<FakeOperation> | null;
   private readonly store = new Map<string, Item>();
   private readonly projection: ReadonlySet<string>;
+  /** The same table on a real DynamoDB engine, when the run has one. */
+  private readonly mirror: LocalMirror | undefined;
 
   /** Every call received, in order (operation name, the raw input and the role view that made it). */
   readonly calls: { operation: FakeOperation; input: Record<string, unknown>; role?: string }[] =
@@ -844,6 +916,9 @@ export class FakeDynamo {
       ...INDEX_ATTRIBUTES,
       ...(options.gsi1Projection ?? GSI1_PROJECTED_ATTRIBUTES),
     ]);
+    this.mirror = EMULATOR_ENDPOINT
+      ? new LocalMirror(this.table, () => this.snapshot())
+      : undefined;
   }
 
   // ----- test helpers -----
@@ -872,25 +947,22 @@ export class FakeDynamo {
 
   /** Simulate DynamoDB's background TTL sweep: delete every item whose `ttl` is at or before `nowSeconds`. */
   expireTtl(nowSeconds: number): number {
-    let removed = 0;
+    const expired: { PK: string; SK: string }[] = [];
     for (const [key, item] of this.store) {
       if (typeof item.ttl === 'number' && item.ttl <= nowSeconds) {
         this.store.delete(key);
-        removed += 1;
+        expired.push({ PK: String(item.PK), SK: String(item.SK) });
       }
     }
-    return removed;
+    this.mirror?.remove(expired);
+    return expired.length;
   }
 
   // ----- client interface -----
 
   /** The `DynamoDBDocumentClient.send` surface used by the repository. */
   send(command: unknown): Promise<FakeOutput> {
-    try {
-      return Promise.resolve(this.dispatch(command, this.allowed));
-    } catch (error) {
-      return Promise.reject(error);
-    }
+    return this.answer(command, this.allowed);
   }
 
   /**
@@ -902,15 +974,25 @@ export class FakeDynamo {
     allowedOperations: readonly FakeOperation[],
   ): { send(command: unknown): Promise<FakeOutput> } {
     const allowed = new Set(allowedOperations);
-    return {
-      send: (command) => {
-        try {
-          return Promise.resolve(this.dispatch(command, allowed, role));
-        } catch (error) {
-          return Promise.reject(error);
-        }
-      },
-    };
+    return { send: (command) => this.answer(command, allowed, role) };
+  }
+
+  /** Run a command here and, when the run has a real DynamoDB, there too: its answer is the one returned. */
+  private answer(
+    command: unknown,
+    allowed: ReadonlySet<FakeOperation> | null,
+    role?: string,
+  ): Promise<FakeOutput> {
+    try {
+      const output = this.dispatch(command, allowed, role);
+      return this.mirror
+        ? (this.mirror.repeat(command, { output: { ...output } }) as Promise<FakeOutput>)
+        : Promise.resolve(output);
+    } catch (error) {
+      return this.mirror && !isFakeOnly(error)
+        ? (this.mirror.repeat(command, { error }) as Promise<FakeOutput>)
+        : Promise.reject(error);
+    }
   }
 
   private dispatch(
@@ -1025,10 +1107,10 @@ export class FakeDynamo {
 
   private put(input: Record<string, unknown>): FakeOutput {
     this.checkTable(input);
-    const itemInput = input.Item;
-    if (!isPlainObject(itemInput)) {
+    if (!isPlainObject(input.Item)) {
       throw validation('Item is required');
     }
+    const itemInput = withoutUndefined(input.Item);
     validateValue(itemInput, 'Item');
     const { pk, sk } = this.keyOf(itemInput, 'item');
     const existing = this.store.get(this.storeKey(pk, sk));
@@ -1038,6 +1120,7 @@ export class FakeDynamo {
       input.ExpressionAttributeValues,
       existing,
     );
+    validateItem(itemInput);
     this.store.set(this.storeKey(pk, sk), clone(itemInput));
     return input.ReturnValues === 'ALL_OLD' && existing ? { Attributes: clone(existing) } : {};
   }
@@ -1220,21 +1303,12 @@ export class FakeDynamo {
       const startIndex = matches.findIndex((item) => item.PK === startPk && item.SK === startSk);
       matches = startIndex === -1 ? matches : matches.slice(startIndex + 1);
     }
-    const limit = input.Limit;
-    if (
-      limit !== undefined &&
-      (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1)
-    ) {
-      throw validation('Limit must be a positive integer');
-    }
-    const page = typeof limit === 'number' ? matches.slice(0, limit) : matches;
-    const more = typeof limit === 'number' && matches.length > limit;
-    const last = page[page.length - 1];
+    const { page, last } = firstPage(matches, input.Limit);
     const result: Record<string, unknown> = {
       Items: page.map((item) => (indexName === 'GSI1' ? this.project(item) : clone(item))),
       Count: page.length,
     };
-    if (more && last) {
+    if (last) {
       result.LastEvaluatedKey =
         indexName === 'GSI1'
           ? { PK: last.PK, SK: last.SK, [hashName]: last[hashName], [rangeName]: last[rangeName] }
@@ -1284,20 +1358,12 @@ export class FakeDynamo {
       const startIndex = matches.findIndex((item) => item.PK === start.PK && item.SK === start.SK);
       matches = startIndex === -1 ? matches : matches.slice(startIndex + 1);
     }
-    const limit = input.Limit;
-    if (
-      limit !== undefined &&
-      (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1)
-    ) {
-      throw validation('Limit must be a positive integer');
-    }
-    const page = typeof limit === 'number' ? matches.slice(0, limit) : matches;
-    const last = page[page.length - 1];
+    const { page, last } = firstPage(matches, input.Limit);
     const result: Record<string, unknown> = {
       Items: page.map((item) => this.project(item)),
       Count: page.length,
     };
-    if (typeof limit === 'number' && matches.length > limit && last) {
+    if (last) {
       result.LastEvaluatedKey = {
         PK: last.PK,
         SK: last.SK,
@@ -1339,13 +1405,14 @@ export class FakeDynamo {
         if (!isPlainObject(put) || !isPlainObject(put.Item)) {
           throw validation('PutRequest needs an Item');
         }
-        validateValue(put.Item, 'PutRequest.Item');
-        const { pk, sk } = this.keyOf(put.Item, 'item');
+        const stored = clone(withoutUndefined(put.Item));
+        validateValue(stored, 'PutRequest.Item');
+        validateItem(stored);
+        const { pk, sk } = this.keyOf(stored, 'item');
         if (seen.has(this.storeKey(pk, sk))) {
           throw validation('Provided list of item keys contains duplicates');
         }
         seen.add(this.storeKey(pk, sk));
-        const stored = clone(put.Item);
         operations.push(() => this.store.set(this.storeKey(pk, sk), stored));
       } else {
         const { pk, sk } = this.exactKey(isPlainObject(del) ? del.Key : undefined);

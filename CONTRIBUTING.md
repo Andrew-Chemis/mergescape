@@ -76,6 +76,21 @@ pnpm --filter @mergescape/backend test
 pnpm --filter @mergescape/client test
 ```
 
+### Tests against the AWS Emulator
+
+The backend tests run in two ways. `pnpm test` alone uses an in-memory stand-in for DynamoDB, so it needs nothing installed. `pnpm test:emulator` runs the same suite with every DynamoDB call also sent to a real table in the [AWS Emulator](https://docs.aws.amazon.com/emulator/), and a test fails if the two answer differently. CI runs the second one. You need no AWS account and no Docker, and the emulator runs with telemetry off.
+
+The emulator is a Linux program; on Windows, use WSL. This unpacks the version CI uses, without installing anything system-wide:
+
+```sh
+curl -fLO https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/aws-emulator_1.0.1358-1_amd64.deb
+dpkg -x aws-emulator_1.0.1358-1_amd64.deb ~/aws-emulator
+export AWS_EMULATOR_BIN=~/aws-emulator/opt/aws-emulator/bin/aws-emulator
+pnpm test:emulator
+```
+
+If a test fails only there, the stand-in (`packages/backend/test/fake-dynamo.ts`) is wrong more often than the handler: the message shows both answers. To move CI to a new version, check the package's `.sig` against the AWS key (fingerprint `98BC F336 A3BE 53B7 34E9 67C5 2E5B F49B D940 F624`), then change the version and the SHA-256 in `.github/workflows/ci.yml`.
+
 `pnpm test` fails below the coverage floors in [`vitest.config.ts`](vitest.config.ts), and the scorer (`packages/shared/src/score.ts`) must keep 100% branch coverage (Requirement 4.10). The client tests include an axe-core accessibility run over every screen and a scan that fails on inline `style` attributes and `{@html}`, because the page's Content-Security-Policy forbids them.
 
 ## Scoring rules are debated in issues
