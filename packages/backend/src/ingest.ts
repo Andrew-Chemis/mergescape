@@ -111,7 +111,7 @@ const creditMarker = (creditId: string): string =>
  * All the deliberate waiting one delivery may do: between optimistic-lock tries, across every player it
  * credits and the loops inside each credit, and for a review's inline comments (`REVIEW_SETTLE_MS`). It
  * leaves 4 s of the ingest Lambda's 10 s for the work itself; the SDK's own waits between retries of a
- * throttled call are not counted in it (`DYNAMODB_MAX_ATTEMPTS`).
+ * throttled call are not counted in it.
  */
 export const MAX_DELIVERY_WAIT_MS = 6_000;
 
@@ -803,10 +803,9 @@ async function withSettledInline(
   }
   const fresh = await ctx.db.getPR(repoId, number);
   const reviewerCounters = { ...prState.reviewerCounters };
-  for (const { reviewerId, count } of fresh.inline) {
-    const key = String(reviewerId);
+  for (const [key, { inline }] of Object.entries(buildPRState(fresh, event.pr).reviewerCounters)) {
     const counters = reviewerCounters[key] ?? { decisions: 0, comments: 0, inline: 0 };
-    reviewerCounters[key] = { ...counters, inline: count };
+    reviewerCounters[key] = { ...counters, inline };
   }
   return { ...prState, reviewerCounters };
 }

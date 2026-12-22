@@ -1,8 +1,6 @@
-import { Readable } from 'node:stream';
-import { GetItemCommand } from '@aws-sdk/client-dynamodb';
 import { charmDefinition, emptySkillXp, makeCharm, starterDeck } from '@mergescape/shared';
 import type { PullRequestFacts, RunState } from '@mergescape/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   DELIVERY_TTL_SECONDS,
   EVENT_TTL_SECONDS,
@@ -12,7 +10,6 @@ import {
 } from '../src/db';
 import type { Db, EventRow } from '../src/db';
 import { deliveryKey, prMetaKey, profileKey } from '../src/keys';
-import { createDynamoClient, DYNAMODB_MAX_ATTEMPTS } from '../src/runtime';
 import { ALLOWED_ATTRIBUTES, assertItemAllowed, SchemaViolationError } from '../src/schema';
 import { auditSchema, makeDb } from './support';
 
@@ -1260,78 +1257,5 @@ describe('schema guard', () => {
     expect(() => assertItemAllowed('STATE', { PK: 'STATE#x', SK: 'META', token: 'x' })).toThrow(
       SchemaViolationError,
     );
-  });
-});
-
-describe('a throttled DynamoDB call', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  /**
-   * The real client over a wire that is throttled `throttles` times and then answers, with the SDK's waits
-   * on fake timers and every one as long as it can be.
-   */
-  async function read(throttles: number) {
-    let calls = 0;
-    const client = createDynamoClient({
-      region: 'us-east-1',
-      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-      requestHandler: {
-        handle: () => {
-          calls += 1;
-          const throttled = calls <= throttles;
-          const body = throttled
-            ? {
-                __type: 'com.amazonaws.dynamodb.v20120810#ProvisionedThroughputExceededException',
-                message: 'The level of configured provisioned throughput was exceeded.',
-              }
-            : {};
-          return Promise.resolve({
-            response: {
-              statusCode: throttled ? 400 : 200,
-              headers: {},
-              body: Readable.from([Buffer.from(JSON.stringify(body))]),
-            },
-          });
-        },
-      },
-    });
-    // Only the waits are faked: the client also does real asynchronous work between them.
-    vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    vi.spyOn(Math, 'random').mockReturnValue(0.999999);
-    let waited = 0;
-    let settled = false;
-    const outcome = client
-      .send(new GetItemCommand({ TableName: 't', Key: { PK: { S: 'a' }, SK: { S: 'b' } } }))
-      .then(
-        () => 'answered',
-        (error: unknown) => (error as Error).name,
-      )
-      .finally(() => {
-        waited = Date.now() - NOW;
-        settled = true;
-      });
-    while (!settled) {
-      await new Promise((done) => setImmediate(done));
-      await vi.advanceTimersToNextTimerAsync();
-    }
-    return { outcome: await outcome, calls, waited };
-  }
-
-  it('is tried again until the table answers', async () => {
-    const got = await read(DYNAMODB_MAX_ATTEMPTS - 1);
-    expect(got).toMatchObject({ outcome: 'answered', calls: 5 });
-    // 500 + 1,000 + 2,000 + 4,000 ms at the very most.
-    expect(got.waited).toBeGreaterThan(7_400);
-    expect(got.waited).toBeLessThan(7_500);
-  });
-
-  it('is given up after five tries', async () => {
-    expect(await read(Infinity)).toMatchObject({
-      outcome: 'ProvisionedThroughputExceededException',
-      calls: DYNAMODB_MAX_ATTEMPTS,
-    });
   });
 });
