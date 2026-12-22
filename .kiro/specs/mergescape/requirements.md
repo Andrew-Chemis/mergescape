@@ -20,7 +20,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 
 #### Acceptance Criteria
 
-1. THE GitHub App SHALL request exactly the permissions `Pull requests: Read` and `Metadata: Read` and subscribe to exactly the events `pull_request`, `pull_request_review`, `pull_request_review_comment`, `installation`, `installation_repositories`.
+1. THE GitHub App SHALL request exactly the permissions `Pull requests: Read` and `Metadata: Read` and subscribe to exactly the events `pull_request`, `pull_request_review` and `pull_request_review_comment`. It also receives `installation` and `installation_repositories`, which GitHub delivers to every App and which cannot be subscribed to.
 2. WHEN a webhook delivery arrives THEN the ingest service SHALL verify `X-Hub-Signature-256` with a timing-safe comparison before parsing the body.
 3. IF the signature header is missing or does not match THEN the ingest service SHALL respond 401 and SHALL write nothing.
 4. IF the request body exceeds 256 KB THEN the ingest service SHALL respond 413 and SHALL write nothing.

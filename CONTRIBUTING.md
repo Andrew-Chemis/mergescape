@@ -108,7 +108,7 @@ The history uses short, conventional subjects, and the repository's own plan tie
 type(scope): N. what changed (R<n>)
 ```
 
-- **type**: `feat`, `fix`, `docs` or `chore` (so far the history has `feat`, `docs` and `chore`).
+- **type**: `feat`, `fix`, `refactor`, `test`, `docs` or `chore`.
 - **scope**: the package, one of `shared`, `backend`, `client` or `infra`. Leave it off for changes that span the repository, such as `docs: tick tasks 15-17`.
 - **N.**: the task number from [`tasks.md`](.kiro/specs/mergescape/tasks.md), when the change belongs to one. Skip it otherwise.
 - **(R<n>)**: the requirement or requirements the change satisfies, for example `(R4)` or `(R11,R13)`.
