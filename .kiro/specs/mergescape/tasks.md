@@ -206,6 +206,12 @@ Conventions for the implementer:
   - `deploy.yml`: a final `verify` job running `packages/infra/scripts/verify-deploy.mjs`; `VITE_BADGE_ORIGIN` for the client build.
   - _Requirements: 1.8, 1.9, 1.10, 1.11, 12.1, 12.8, 12.9, 12.10_
   - Verify: redelivery tests (which GUIDs are retried, paging and its limits, failures, ids above 2^53); stack assertions on the topic, its policy and the alarm set (at most 10); post-deploy script tests; cfn-lint and checkov clean on the template.
+- [x] 28. **[v1.5]** Records that are true (2026-12-22)
+  - Deletion takes the player's id off every PR record through per-PR pointers (older records through Combat Log rows), with a neutral id and a second pass; PR records, reviews and pointers expire 365 days after the last event; export adds the PR records the player is on with other people as "someone else".
+  - Zero-XP Combat Log rows for a draft, a limit, the player's own PR and a dropped installation (`no_access`, with `accessStale` on `/me` and a notice on Town and Settings); last week's summary on Town; the badge starts off for new profiles; a Charm can be sold with the shop closed; the poll is 15 s, stops while the tab is hidden and reads at once when it comes back.
+  - Privacy, Terms and Cookies updated (responsible person, legal reasons, processing in the United States, right to complain, Washington governing law).
+  - _Requirements: 2.6, 3.3, 3.4, 3.7, 3.8, 4.14, 10.8, 10.9, 10.10, 11.4, 13.1, 13.2, 13.4_
+  - Verify: `pnpm lint/typecheck/test/build` green.
 
 ---
 

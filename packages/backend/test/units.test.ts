@@ -325,6 +325,8 @@ describe('buildPRState', () => {
         syncCount: 5,
         draft: false,
         baseRefIsDefault: true,
+        ttl: null,
+        refIds: [],
       },
       reviews: [
         {
@@ -368,6 +370,7 @@ describe('buildPRState', () => {
         { reviewerId: 20, count: 1, counted: [], countedDecisions: [], countedComments: [] },
         { reviewerId: 22, count: 1, counted: [], countedDecisions: [], countedComments: [] },
       ],
+      childKeys: [],
     };
     const state = buildPRState(bundle, facts, 14);
     expect(state).toMatchObject({
@@ -395,7 +398,7 @@ describe('buildPRState', () => {
   });
 
   it('prefers the size on the event and falls back to an unseen PR', () => {
-    const empty: PRBundle = { meta: null, reviews: [], inline: [] };
+    const empty: PRBundle = { meta: null, reviews: [], inline: [], childKeys: [] };
     expect(buildPRState(empty, facts)).toMatchObject({
       additions: 0,
       deletions: 0,
@@ -438,9 +441,12 @@ describe('buildPRState', () => {
         syncCount: 0,
         draft: false,
         baseRefIsDefault: true,
+        ttl: null,
+        refIds: [],
       },
       reviews: [],
       inline: [],
+      childKeys: [],
     });
     expect(buildPRState(stored(3, 4), facts).sizeKnown).toBe(true);
     expect(buildPRState(stored(3, null), facts).sizeKnown).toBe(false);

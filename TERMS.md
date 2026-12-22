@@ -1,7 +1,6 @@
 <!--
 NOT LEGAL ADVICE. This is a plain-English template written for a free hobby game, not a document
 reviewed by a lawyer. The maintainer should have it reviewed before public launch. Things to check:
-  - the governing law and venue placeholder in section 13 (left blank on purpose);
   - the minimum-age wording in section 2 for the countries you expect players from;
   - the limits on liability in section 9, which differ by country and by whether a player is a consumer;
   - whether you need to name yourself, or give a postal or email address, to act as the data controller;
@@ -94,7 +93,7 @@ The service relies on GitHub (sign-in, webhooks and GitHub Pages), Amazon Web Se
 
 ## 13. Governing law
 
-[GOVERNING LAW AND VENUE: the maintainer to fill in. For example: "These terms are governed by the laws of [country or state], and courts of [place] have jurisdiction, without affecting any rights you have as a consumer under the laws of the place where you live."]
+These terms are governed by the laws of the State of Washington, United States, and the state and federal courts located in Washington have jurisdiction over any dispute about them. This does not take away any mandatory consumer rights you have under the laws of the place where you live.
 
 ## 14. Contact
 

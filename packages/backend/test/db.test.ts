@@ -288,6 +288,8 @@ describe('PR facts and reviews', () => {
       syncCount: 0,
       draft: false,
       baseRefIsDefault: true,
+      ttl: null,
+      refIds: [],
     });
     auditSchema(fake);
   });
@@ -439,7 +441,7 @@ describe('PR facts and reviews', () => {
 
   it('returns an empty bundle for an unknown PR', async () => {
     const { db } = makeDb();
-    expect(await db.getPR(1, 1)).toEqual({ meta: null, reviews: [], inline: [] });
+    expect(await db.getPR(1, 1)).toEqual({ meta: null, reviews: [], inline: [], childKeys: [] });
   });
 });
 
@@ -1121,6 +1123,9 @@ describe('schema guard', () => {
         'base_ref_is_default',
         // Bookkeeping, not a fact: the deliveries that added to the two counters.
         'counted',
+        // Expiry (Requirement 3.7) and the ids of the players with a pointer to the record.
+        'ttl',
+        'ref_ids',
       ].sort(),
     );
     expect([...ALLOWED_ATTRIBUTES.REVIEW].sort()).toEqual(
@@ -1135,6 +1140,7 @@ describe('schema guard', () => {
         'counted',
         'counted_decisions',
         'counted_comments',
+        'ttl',
       ].sort(),
     );
     for (const forbidden of [
@@ -1211,6 +1217,9 @@ describe('schema guard', () => {
         'applied_requests',
         'credited',
         'acts_paid',
+        // The connection notice and the summary of the week before.
+        'access_stale',
+        'last_week',
       ].sort(),
     );
     expect([...ALLOWED_ATTRIBUTES.EXPEDITION].sort()).toEqual(

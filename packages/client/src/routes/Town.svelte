@@ -18,8 +18,10 @@
     STATION_LABELS,
   } from '../lib/depth';
   import ActBar from '../lib/components/ActBar.svelte';
+  import ConnectionNotice from '../lib/components/ConnectionNotice.svelte';
   import FeatBanner from '../lib/components/FeatBanner.svelte';
   import Frame from '../lib/components/Frame.svelte';
+  import LastWeekPanel from '../lib/components/LastWeekPanel.svelte';
   import Meter from '../lib/components/Meter.svelte';
   import PledgeHand from '../lib/components/PledgeHand.svelte';
   import Satchel from '../lib/components/Satchel.svelte';
@@ -83,6 +85,14 @@
   {#if me}
     {#if session.pendingFeats.length > 0}
       <FeatBanner ids={session.pendingFeats} onDismiss={() => session.dismissFeatBanner()} />
+    {/if}
+
+    {#if me.accessStale}
+      <ConnectionNotice />
+    {/if}
+
+    {#if me.lastWeek}
+      <LastWeekPanel summary={me.lastWeek} />
     {/if}
 
     <Scene

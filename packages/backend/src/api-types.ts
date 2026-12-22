@@ -32,6 +32,28 @@ import type {
 
 export type Vocation = 'Journeyman' | 'Smith' | 'Warden' | 'Herald' | 'Pilgrim';
 
+/**
+ * Why a Combat Log row earned nothing: a scorer skip reason that is worth telling a player about, or
+ * `no_access` when the event was dropped because the installation is not in their list.
+ */
+export type ZeroReason = 'draft' | 'cap' | 'own_pr' | 'no_access';
+
+/** The week before the current one, as `/me` summarises it (stored at the rollover, see `ProfileItem`). */
+export interface LastWeekSummary {
+  /** ISO week, `2026-W46`. */
+  weekKey: string;
+  /** XP the week earned (before the weekly streak, which is paid to the character only). */
+  xp: number;
+  /** How many of the three acts were cleared, 0 to 3. */
+  actsCleared: number;
+  /** The week's Boss, and whether it was beaten. */
+  mogul: MogulId;
+  bossBeaten: boolean;
+  /** Merged pull requests and scored reviews of the week. */
+  merges: number;
+  reviews: number;
+}
+
 /** What a pack holds once it is bought: three of these, and the player keeps one. */
 export type ShopOption =
   | { kind: 'charm'; charm: Charm }
@@ -139,8 +161,15 @@ export interface MeResponse {
   expedition: ExpeditionState | null;
   /** Minutes east of UTC for the local-time Feats; null means UTC. */
   tzOffsetMinutes: number | null;
-  /** May the public README badge show this player? True until they turn it off in Settings. */
+  /** May the public README badge show this player? Off for a new profile until they turn it on in Settings. */
   badgePublic: boolean;
+  /**
+   * True when an event of this player was dropped because the installation is not in their list, until they
+   * next sign in (which re-reads it). Town and Settings say the connection needs a refresh.
+   */
+  accessStale: boolean;
+  /** The week before this one; null when there was none (a new player, or a gap of more than a week). */
+  lastWeek: LastWeekSummary | null;
 }
 
 /** `Station`, `Slot`, `RecipeId` and `PetKey` are the names docs/api-contract.md uses for these shared types. */
@@ -272,6 +301,8 @@ export interface LogEntry {
   additions?: number;
   deletions?: number;
   inlineComments?: number;
+  /** Present on a row that earned nothing: why. Such a row has no XP and no breakdown. */
+  skip?: ZeroReason;
   monster: MonsterId | null;
   points: number;
   power: number;

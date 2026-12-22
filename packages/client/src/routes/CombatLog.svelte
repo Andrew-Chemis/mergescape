@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { apiOrigin, signInUrl } from '../lib/api';
   import Breakdown from '../lib/components/Breakdown.svelte';
   import Frame from '../lib/components/Frame.svelte';
   import Sprite from '../lib/components/Sprite.svelte';
@@ -13,6 +14,7 @@
     relativeTime,
     summarize,
     suppliesText,
+    ZERO_REASON_TEXT,
   } from '../lib/format';
   import type { Session } from '../lib/session.svelte';
   import { heroPaletteFor, MONSTER_SPRITE } from '../lib/sprites';
@@ -23,6 +25,9 @@
   }
 
   let { session }: Props = $props();
+
+  /** Where "Sign in again" goes for a row dropped for want of access; null on a build without a backend. */
+  const refreshHref = signInUrl(apiOrigin());
 
   // Which rows are expanded. Several can be open at once.
   let open = $state<Record<string, boolean>>({});
@@ -51,42 +56,62 @@
       {#each session.entries as entry (entry.id)}
         {@const isOpen = open[entry.id] === true}
         {@const supplies = suppliesText(entry.supplies)}
-        <li class="logrow" class:open={isOpen}>
-          <button
-            type="button"
-            class="head"
-            aria-expanded={isOpen}
-            aria-controls="detail-{entry.id}"
-            onclick={() => toggle(entry.id)}
-          >
-            {#if entry.monster}
-              <Sprite name={MONSTER_SPRITE[entry.monster]} scale={2} />
-            {:else}
+        {#if entry.skip}
+          <!-- An event that earned nothing: one muted line that says why. It has no math to open. -->
+          <li class="logrow zero">
+            <div class="head">
               <Hero look={bareLook(heroPaletteFor(entry.level))} scale={2} />
-            {/if}
-            <span class="t">
-              {summarize(entry)}
-              <small>{monsterLabel(entry)} &middot; {relativeTime(entry.at, session.now)}</small>
-              <small class="num">{formula(entry)}</small>
-            </span>
-            <span class="x num">
-              {formatGain(entry.xp)}
-              <small
-                >{creditedSkills(entry)
-                  .map((skill) => skill.label)
-                  .join(' · ')}</small
-              >
-            </span>
-          </button>
-          {#if isOpen}
-            <div class="detail" id="detail-{entry.id}">
-              <Breakdown {entry} label="Score breakdown for {summarize(entry)}" />
-              {#if supplies}
-                <p class="supplies num">{supplies}</p>
-              {/if}
+              <span class="t">
+                {summarize(entry)}
+                <small>{relativeTime(entry.at, session.now)}</small>
+                <small class="why">
+                  {ZERO_REASON_TEXT[entry.skip]}
+                  {#if entry.skip === 'no_access' && refreshHref}
+                    <a href={refreshHref}>Sign in again to refresh it.</a>
+                  {/if}
+                </small>
+              </span>
+              <span class="x num">No XP</span>
             </div>
-          {/if}
-        </li>
+          </li>
+        {:else}
+          <li class="logrow" class:open={isOpen}>
+            <button
+              type="button"
+              class="head"
+              aria-expanded={isOpen}
+              aria-controls="detail-{entry.id}"
+              onclick={() => toggle(entry.id)}
+            >
+              {#if entry.monster}
+                <Sprite name={MONSTER_SPRITE[entry.monster]} scale={2} />
+              {:else}
+                <Hero look={bareLook(heroPaletteFor(entry.level))} scale={2} />
+              {/if}
+              <span class="t">
+                {summarize(entry)}
+                <small>{monsterLabel(entry)} &middot; {relativeTime(entry.at, session.now)}</small>
+                <small class="num">{formula(entry)}</small>
+              </span>
+              <span class="x num">
+                {formatGain(entry.xp)}
+                <small
+                  >{creditedSkills(entry)
+                    .map((skill) => skill.label)
+                    .join(' · ')}</small
+                >
+              </span>
+            </button>
+            {#if isOpen}
+              <div class="detail" id="detail-{entry.id}">
+                <Breakdown {entry} label="Score breakdown for {summarize(entry)}" />
+                {#if supplies}
+                  <p class="supplies num">{supplies}</p>
+                {/if}
+              </div>
+            {/if}
+          </li>
+        {/if}
       {/each}
     </ul>
 
@@ -142,6 +167,25 @@
     color: inherit;
     text-align: left;
     cursor: pointer;
+  }
+
+  .zero {
+    background: transparent;
+    border-color: var(--wood);
+  }
+
+  .zero .head {
+    cursor: default;
+    color: var(--fg-dim);
+  }
+
+  .zero .x {
+    color: var(--fg-dim);
+    font-weight: 400;
+  }
+
+  .zero .why {
+    margin-top: 2px;
   }
 
   .head:hover {

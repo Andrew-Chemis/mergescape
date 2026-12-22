@@ -94,7 +94,15 @@ Reviewer on a PR (one per reviewer):
  place under one cap: inline comments, approvals and change requests, comment-only reviews.)
 ```
 
-No titles, bodies, file paths, or comment text. Repo *names* are shown to the owner only, fetched live from GitHub when the owner is logged in (never persisted for private repos). The numeric `repo_id` is enough for the game.
+No titles, bodies, file paths, or comment text. Repository names are never stored or fetched: the Combat Log shows `PR #n`, and `PR #n in a private repo` for a private repository. The numeric `repo_id` is enough for the game.
+
+Housekeeping fields (Requirement 3.7): `ttl` on the PR item, its reviews and the pointers; `ref_ids` (number set) on the PR item; a pointer `USER#<id>` / `PRREF#<repo_id>#<n>` with `repo_id`, `pr_number`, `noted` (string set of the zero-row reasons already written) and `ttl`. A PR record and everything under it expires at most 365 days after its last event: `ttl` is set 365 days ahead, and an event refreshes it only when less than 335 days remain, so the cost is one extra write a month per PR. Expiry reads "present until gone": an item past its `ttl` that the sweep has not removed is read and written like any other.
+
+**Deletion that is true.** `deleteUser` finds the player's PR records through their pointers (and, for records older than pointers, through their Combat Log rows). A record nobody else is on is deleted with its reviews. On a shared record the player's id as author or merger becomes `DELETED_ACTOR_ID` (-1; actor ids are always positive, so it matches no account and nothing credits it), the player's own review and inline items are deleted, and `ref_ids` loses the id. Writes use `if_not_exists` for the author and merger ids, so a late event cannot put the id back. The profile is deleted last and the scrub runs a second time after it, so a retry after a failure finishes the job. Every reader (scorer, party bonus, solo kill, Riposte, verified kill, Mentor) takes author and merger ids only through the same actor normaliser, so the neutral id is just "someone else".
+
+**Export** adds `pullRequests`: for each PR record the player is on, the shared facts, the player's own reviews and inline comment count, and `you` or `someone_else` in place of author and merger ids. No other person's id appears.
+
+**Zero rows.** A linked player's own event that earns nothing writes an `EVT#` row with `skip` (`draft`, `cap`, `own_pr`, `no_access`), xp 0 and no breakdown, at most once per reason per PR per player (the pointer's `noted` set is the guard; a repeat costs a read, not a write). `no_access` also sets `access_stale` on the profile, which a sign-in clears. **Last week:** at roll-over the profile gets `last_week` (XP, acts cleared, Boss, merges, reviews) when the closing week is the one right before; otherwise it is removed.
 
 ### 3.5 Backfill (v1.1)
 
@@ -380,7 +388,7 @@ Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings)
 * No installations yet → Town shows the Maintainer pointing at the install button.
 * Event for an un-linked user → silently dropped (counted in metrics, not shown).
 * Webhook replay / duplicate → idempotent on `X-GitHub-Delivery` and on the hash of the signed body; a delivery that failed half way is finished by its redelivery, never credited twice.
-* Private repo → monster shows "a private repo" unless you're logged in as owner.
+* Private repo → the Combat Log says "in a private repo"; no repository name is stored or fetched for anyone.
 
 ---
 
@@ -425,9 +433,10 @@ Scheduled work runs as EventBridge rules → `api` Lambda, as `{"action":...}` i
 | `USER#<gh_id>` | `EXPEDITION#<iso_ts>` | region, duration, sent_at, returns_at, seed, collected(bool), loot[] once rolled |
 | `USER#<gh_id>` | `JOB#<station>` | current station job: recipe, started_at, done_at, collected(bool) |
 | `USER#<gh_id>` | `FEAT#<feat_id>` | unlocked_at, unlocking event key, pinned(bool) |
-| `PR#<repo_id>#<number>` | `META` | PR metadata from 3.4 (shared across users) |
+| `USER#<gh_id>` | `PRREF#<repo_id>#<number>` | pointer to a PR record the player is on: repo_id, pr_number, noted (zero-row reasons), ttl |
+| `PR#<repo_id>#<number>` | `META` | PR metadata from 3.4 (shared across users), plus `ttl` and `ref_ids` |
 | `PR#<repo_id>#<number>` | `REVIEW#<iso_ts>#<reviewer_id>#<delivery_id>` | one human review |
-| `PR#<repo_id>#<number>` | `INLINE#<reviewer_id>` | that reviewer's record on the PR: inline comment count and the delivery id lists `counted` (inline comments, cap 10), `counted_decisions` (cap 2) and `counted_comments` (cap 1). One conditional update claims a place in a list, so deliveries processed together cannot exceed a cap |
+| `PR#<repo_id>#<number>` | `INLINE#<reviewer_id>` | that reviewer's record on the PR: inline comment count and the delivery id lists `counted` (inline comments, cap 10), `counted_decisions` (cap 2) and `counted_comments` (cap 1). One conditional update claims a place in a list, so deliveries processed together cannot exceed a cap. It carries `ttl` like the rest of the PR, is found by deletion and counted as a person on the PR, and the export shows only the player's own inline count from it (never the lists) |
 | `INSTALL#<installation_id>` | `META` | account id, repo ids, suspended flag |
 | `DELIVERY#<X-GitHub-Delivery>` | — | TTL 7 days, idempotency guard: `status` (`processing` with a 30 s lease, or `done`) and the ledger of what the delivery decided to credit, so a redelivery finishes it. `DELIVERY#body-<sha256>` guards the signed body the same way |
 | `STATE#<nonce>` | — | an OAuth state that has been used (single use), TTL 10 min; the state itself is signed, not stored |
@@ -455,7 +464,7 @@ GSI1: `GSI1PK=LOGIN#<login>` for badge lookups.
 | Session theft | JWT HS256, 7-day expiry, bearer header, `aud`/`iss` checked; key in SSM, rotatable. Blast radius of a stolen token: read your own game state, pick a reward |
 | XSS | SPA renders only our own data; the only user-supplied strings are GitHub logins (escaped); CSP `default-src 'self'` on Pages, no inline scripts |
 | CORS | `api` allows only the Pages origin via Function URL CORS config, plus an explicit check in code |
-| Data exposure | Private repo names never persisted; profiles private by default; badge exposes level, renown, vocation only; full JSON export and one-click delete |
+| Data exposure | Repository names never persisted or fetched; profiles private by default; the badge is off until the player turns it on, and exposes level, renown, vocation (and pinned Feats) only; full JSON export, including the PR records the player is on, and one-click delete that takes the player's id off every PR record |
 | AWS account compromise | OIDC from GitHub Actions, least-privilege IAM per Lambda (Requirement 12.2: ingest gets PutItem, GetItem, UpdateItem and Query on one table; api adds DeleteItem, BatchWriteItem and Scan on GSI1 only), no root keys, MFA, $1 budget alarm |
 | Dependency supply chain | `pnpm install --frozen-lockfile`, Dependabot, Lambda bundled with esbuild to a single file, no install at runtime |
 | Abuse of Function URL | ingest rejects payloads > 256 KB; reserved concurrency 40 on `ingest`, 5 on `api`, so a flood costs nothing but dropped requests |

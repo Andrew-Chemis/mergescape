@@ -732,7 +732,10 @@ describe('GET /me', () => {
       pinnedFeats: [],
       expedition: null,
       tzOffsetMinutes: null,
-      badgePublic: true,
+      // A profile created by signing in starts with its badge off (Requirement 11.4).
+      badgePublic: false,
+      accessStale: false,
+      lastWeek: null,
     });
     expect((me.week as { hand: unknown[] }).hand).toHaveLength(5);
   });

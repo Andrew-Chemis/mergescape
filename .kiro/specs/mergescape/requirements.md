@@ -43,7 +43,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 3. THE api service SHALL issue an HS256 JWT with 7-day expiry carrying `sub` (numeric GitHub id), `iss` and `aud`, and SHALL verify all three on every authenticated request.
 4. WHEN a player signs in THEN the api service SHALL refresh the player's accessible installation ids via `GET /user/installations`.
 5. WHEN a scoring event's actor id does not match any signed-in player THEN the ingest service SHALL write no `EVT#`, profile or dedupe-credit item and SHALL increment a `dropped_unlinked` metric; it MAY still upsert the shared `PR#` item (PR facts and the human review record) when the PR's author, merger or the acting reviewer is a linked player, since the party bonus, solo-kill and Riposte rules depend on those records.
-6. WHEN a scoring event's installation is not in the actor's accessible installation list THEN the ingest service SHALL drop the event.
+6. WHEN a scoring event's installation is not in the actor's accessible installation list THEN the ingest service SHALL drop the event; if the actor is a signed-in player and the installation is live, it SHALL leave one zero-XP Combat Log row with reason `no_access` (at most one per PR per player) and set the player's `access_stale` flag, which `GET /me` returns as `accessStale` until the player next signs in, and which Town and Settings show as a notice that the connection needs a refresh.
 7. IF the actor's `type` is `Bot` or the login ends with `[bot]` THEN the ingest service SHALL award no points to that actor, while still allowing a human merger or reviewer of the same PR to be credited.
 
 ### Requirement 3: Metadata-only storage
@@ -54,10 +54,12 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 
 1. THE system SHALL persist for a PR only: installation_id, repo_id, repo_private, pr_number, author_id, opened_at, merged_at or closed_at, merged, merged_by_id, additions, deletions, changed_files, commits, review_round_count, sync_count, draft, base_ref_is_default.
 2. THE system SHALL persist for a review only: pr_key, reviewer_id, reviewer_is_bot, state, submitted_at, inline_comment_count, and the delivery id lists counted (the inline comments counted into inline_comment_count), counted_decisions (the approvals and change requests that hold a scoring place) and counted_comments (the same for comment-only reviews). The lists hold delivery ids only and are what the per-reviewer caps are held with (Requirement 4.12).
-3. THE system SHALL NOT persist PR titles, bodies, comment text, file paths, diffs, or names of private repositories.
-4. WHEN the owner views a private repository's events THEN the client SHALL fetch the display name live from GitHub and SHALL NOT cache it server-side.
+3. THE system SHALL NOT persist PR titles, bodies, comment text, file paths, diffs, or names of repositories, private or public.
+4. THE Combat Log SHALL show a pull request as `PR #n`, and as `PR #n in a private repo` when the repository is private; no repository name SHALL be fetched from GitHub or stored, so nothing needs to be cached or hidden.
 5. THE test suite SHALL include a schema test that fails when any attribute outside the allowed set is written to a `PR#` or `EVT#` item.
 6. THE system SHALL log errors only, SHALL never log webhook payloads, and SHALL refer to users in logs by numeric id only.
+7. THE housekeeping fields added for deletion and expiry SHALL be the only others on these items: `ttl` on PR items, review items (each reviewer's `INLINE#` record too, which exists for every human reviewer, with or without an inline comment) and the pointer item; `ref_ids` (the numeric ids of the players with a pointer) on the PR item; and, in each player's own partition, a pointer item `PRREF#<repo_id>#<pr_number>` holding `repo_id`, `pr_number`, `noted` (the reasons already explained in the Combat Log) and `ttl`. Other stored fields: `skip` on a Combat Log row that earned nothing; on the profile `access_stale` and `last_week` (XP, acts cleared, Boss and whether it was beaten, merges and reviews of the week before).
+8. THE PR item, its review items and its pointers SHALL expire at the latest 365 days after the last event on the PR, and no sooner than 335 days after it (a later event refreshes them, at most once every 30 days); Combat Log rows SHALL expire after 90 days. An item past its time that the database has not yet removed SHALL be read and written like any other, so that expiry is the same whether or not the sweep has run.
 
 ### Requirement 4: Scoring
 
@@ -78,6 +80,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 11. WHEN an event is scored THEN the scorer SHALL also emit the supplies drop for that event per game-design.md §6.1, independent of Power.
 12. THE ingest service SHALL hold the per-reviewer caps of criterion 2 (reviews and inline comments) when deliveries for one PR are processed at the same time, and SHALL give a delivery that is processed again the place it already had, never counting a review against itself.
 13. WHEN a live `review_submitted` (submitted within 60 s of processing) by a linked player on someone else's PR is scored THEN the ingest service SHALL wait 2 s and re-read the PR's inline comment counts before scoring, so that the comments submitted with the review count toward it. A review that is not live SHALL NOT wait. GitHub does not guarantee delivery order: a comment processed later than the settle time is not counted toward that review (it still scores its own points).
+14. WHEN the scorer skips a signed-in player's own event for `draft`, `cap` or `own_pr` THEN the event SHALL earn nothing and leave only a zero-XP Combat Log row with that reason (no breakdown, skill or supplies; at most one per reason per PR per player), which counts toward no total, streak, kill, run, Feat or level. Activity of people who have not signed in, and of bots, SHALL leave nothing.
 
 ### Requirement 5: Levelling
 
@@ -158,6 +161,9 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 5. THE client SHALL use real text for all copy, show visible focus states, honour `prefers-reduced-motion`, and keep body text contrast ≥4.5:1.
 6. WHEN the player has no installations THEN Town SHALL show the install call to action; WHEN the player has installations but no events THEN Town SHALL show the sleeping character with the line "Merge something. I'll wake up."
 7. THE client SHALL render every screen from a fixture state without network access in tests.
+8. A Combat Log row with a `skip` reason earned nothing: the client SHALL show it muted, with one plain sentence for its reason, and it SHALL count toward no total, streak, kill, run, Feat, score ticker or level.
+9. WHEN the week before has a summary THEN Town SHALL show it from Monday until the player dismisses it for that week; the dismissal SHALL be kept only in local storage (`mergescape.lastWeekSeen`, listed on the Cookies page), and a quiet week SHALL get kind wording.
+10. THE client SHALL re-read the profile and the first log page every 15 seconds while the tab is visible, not at all while it is hidden, and at once when it becomes visible again (at most once every 5 seconds).
 
 ### Requirement 11: Badge
 
@@ -168,7 +174,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 1. WHEN `GET /badge/{login}.svg` is requested THEN the api service SHALL return an SVG showing only level, vocation and Renown with `Cache-Control: public, max-age=21600`.
 2. THE badge path SHALL be served through CloudFront in front of the api Function URL.
 3. IF the login is unknown THEN the service SHALL return a neutral "unranked" badge with the same caching.
-4. WHEN a player has turned their badge off (`POST /settings` with `badgePublic: false`, a Settings switch that is on by default) THEN `GET /badge/{login}.svg` SHALL return the same neutral "unranked" badge it returns for an unknown login, and the opt-out flag SHALL be projected on GSI1 so the badge reads it without touching the profile item.
+4. WHEN a player has not turned their badge on (`POST /settings` with `badgePublic: true`; the Settings switch is off until the player turns it on, and a profile created before this rule with no stored setting stays public) THEN `GET /badge/{login}.svg` SHALL return the same neutral "unranked" badge it returns for an unknown login, and the opt-out flag SHALL be projected on GSI1 so the badge reads it without touching the profile item.
 
 ### Requirement 12: Platform and security
 
@@ -193,9 +199,10 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 
 #### Acceptance Criteria
 
-1. WHEN the player requests export THEN the api service SHALL return a JSON document containing every item under their `USER#` partition.
-2. WHEN the player confirms deletion THEN the api service SHALL delete every `USER#` item and any `PR#` item whose only referenced actor is that user, and the next login SHALL create a fresh level-1 character.
+1. WHEN the player requests export THEN the api service SHALL return a JSON document containing every item under their `USER#` partition and every PR record the player's id is on: the shared facts, only the player's own reviews and inline comment counts, and "you" or "someone else" in place of every id; no other person's id SHALL appear.
+2. WHEN the player confirms deletion THEN the api service SHALL delete every `USER#` item; delete any PR record, its reviews and pointers when no other person is on it; and otherwise replace the player's id on the PR record with a neutral value that matches no account, and remove the player's own reviews and comment records. The deletion SHALL find the records through the player's pointers and, for older records, through their Combat Log rows, SHALL be safe to repeat, SHALL not restore the id when an event arrives during it, and the next login SHALL create a fresh level-1 character.
 3. THE Privacy page SHALL state in plain language: no code is read; counts and timestamps only; export and delete are available; activity from people who have not signed in is discarded; the game is not a performance-review tool.
+4. THE Privacy page and PRIVACY.md SHALL, in the same words, say who is responsible for the service, the legal reasons for processing, that data is processed in the United States under the provider's standard terms, the retention periods of Requirement 3.8, how export and deletion work, what the Combat Log shows for a private repository, and the right to complain to a data protection authority.
 
 ### Requirement 15: Supplies and Expeditions
 

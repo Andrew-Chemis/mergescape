@@ -7,6 +7,7 @@ import { fireEvent, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { TOKEN_KEY } from '../lib/api';
 import { analyticsAllowed, CONSENT_KEY, pageControls } from '../lib/consent';
+import { LAST_WEEK_KEY } from '../lib/lastweek';
 import { LEGAL_UPDATED } from '../lib/promises';
 import { REVEAL_KEY } from '../lib/reveal';
 import { forbidNetwork, renderApp, textOf } from '../test/helpers';
@@ -30,19 +31,24 @@ describe('the Cookies page', () => {
     expect(document.title).toBe('Cookies · Mergescape');
     const plain = textOf(screen.getByRole('region', { name: 'In plain words' }));
     expect(plain).toContain('Mergescape sets no tracking cookies.');
-    expect(plain).toContain('three small items in your browser');
+    expect(plain).toContain('four small items in your browser');
     expect(plain).toContain('one strictly necessary cookie');
     expect(plain).toContain('ten minutes');
     expect(plain).toContain('There are no analytics today');
   });
 
-  it('lists the three local-storage keys, taken from the code that uses them', async () => {
+  it('lists the four local-storage keys, taken from the code that uses them', async () => {
     await cookies();
     const region = screen.getByRole('region', { name: 'What is stored on this device' });
     const keys = Array.from(region.querySelectorAll('code')).map((code) => code.textContent);
-    expect(keys).toEqual([TOKEN_KEY, REVEAL_KEY, CONSENT_KEY]);
-    expect(keys).toEqual(['mergescape.token', 'mergescape.mogulSeen', 'mergescape.consent']);
-    expect(within(region).getAllByRole('listitem')).toHaveLength(3);
+    expect(keys).toEqual([TOKEN_KEY, REVEAL_KEY, LAST_WEEK_KEY, CONSENT_KEY]);
+    expect(keys).toEqual([
+      'mergescape.token',
+      'mergescape.mogulSeen',
+      'mergescape.lastWeekSeen',
+      'mergescape.consent',
+    ]);
+    expect(within(region).getAllByRole('listitem')).toHaveLength(4);
     const text = textOf(region);
     expect(text).toContain('expires after 7 days');
     expect(text).toContain('Mogul reveal');
@@ -228,7 +234,7 @@ describe('Clear local data', () => {
   });
 });
 
-describe('the claim "no cookies, three keys" is true of the source', () => {
+describe('the claim "no cookies, four keys" is true of the source', () => {
   // Every non-test source file of the client, as text.
   const sources = Object.entries(
     import.meta.glob('../**/*.{ts,svelte}', {
@@ -256,7 +262,7 @@ describe('the claim "no cookies, three keys" is true of the source', () => {
         found.add(match[1] as string);
       }
     }
-    expect([...found].sort()).toEqual([TOKEN_KEY, REVEAL_KEY, CONSENT_KEY].sort());
+    expect([...found].sort()).toEqual([TOKEN_KEY, REVEAL_KEY, LAST_WEEK_KEY, CONSENT_KEY].sort());
   });
 
   it('declares nothing that could overflow a 400px screen (the browser run checks the real layout)', () => {

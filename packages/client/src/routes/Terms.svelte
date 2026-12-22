@@ -138,7 +138,12 @@
   </LegalSection>
 
   <LegalSection id="law" title="Governing law">
-    <p>[Governing law and venue: to be filled in by the maintainer before public launch.]</p>
+    <p>
+      These terms are governed by the laws of the State of Washington, United States, and the state
+      and federal courts located in Washington have jurisdiction over any dispute about them. This
+      does not take away any mandatory consumer rights you have under the laws of the place where
+      you live.
+    </p>
   </LegalSection>
 
   <LegalSection id="contact" title="Contact">

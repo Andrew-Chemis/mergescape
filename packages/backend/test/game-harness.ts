@@ -5,6 +5,7 @@
 import { Db } from '../src/db';
 import type { DocClient } from '../src/db';
 import { createApiHandler } from '../src/handlers/api';
+import { profileKey } from '../src/keys';
 import { createIngestHandler } from '../src/handlers/ingest';
 import type { FunctionUrlEvent, FunctionUrlResult } from '../src/http';
 import { signSessionToken } from '../src/jwt';
@@ -72,7 +73,13 @@ export interface Game {
   seeds: number[];
   /** The seed every expedition and Forge order started from now on is rolled from. */
   roll: { seed: number };
-  signIn(id: number, installations?: number[], login?: string): Promise<void>;
+  /** Sign a player in. Their badge is public unless `badgePublic` is false: a new profile's own default is private. */
+  signIn(
+    id: number,
+    installations?: number[],
+    login?: string,
+    badgePublic?: boolean,
+  ): Promise<void>;
   /** Deliver a signed webhook, then move the clock on one minute. */
   deliver(event: FunctionUrlEvent): Promise<FunctionUrlResult>;
   /** The api handler itself, for requests the `get` and `post` helpers cannot make. */
@@ -172,8 +179,17 @@ export function makeGame(): Game {
     roll,
     api,
     token: (userId = AUTHOR_ID) => signSessionToken(JWT_KEY, userId, clock.now),
-    async signIn(id, installations = [INSTALLATION_ID], login = `player-${id}`) {
+    async signIn(
+      id,
+      installations = [INSTALLATION_ID],
+      login = `player-${id}`,
+      badgePublic = true,
+    ) {
       await db.upsertProfileOnLogin({ id, login, installations, nowMs: START - DAY });
+      if (badgePublic) {
+        // The tests that are not about the default want a visible badge, as every profile had before.
+        await db.update('PROFILE', profileKey(id), { set: { badge_public: true } });
+      }
     },
     async deliver(event) {
       const result = await ingest(event);

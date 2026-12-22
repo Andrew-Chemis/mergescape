@@ -1,7 +1,7 @@
 <script lang="ts">
   import Frame from '../lib/components/Frame.svelte';
   import LegalSection from '../lib/components/LegalSection.svelte';
-  import { LEGAL_UPDATED, PROMISES } from '../lib/promises';
+  import { LEGAL_UPDATED, PROMISES, RESPONSIBLE_PERSON } from '../lib/promises';
 
   interface Props {
     /** Where the back link goes: Settings for a signed-in player, the start page otherwise. */
@@ -21,6 +21,13 @@
     </ul>
   </LegalSection>
 
+  <LegalSection id="who" title="Who is responsible">
+    <p>
+      Mergescape is run by one individual, {RESPONSIBLE_PERSON}, who decides what is stored and why.
+      This page calls them the maintainer. There is no postal address.
+    </p>
+  </LegalSection>
+
   <LegalSection id="store" title="What we store">
     <p>Only numbers, ids and times. That is the complete list.</p>
     <ul>
@@ -33,7 +40,12 @@
         <b>Pull requests:</b> the repository's numeric id and whether it is private, the pull request
         number, the author's and the merger's numeric ids, when it was opened, merged or closed, whether
         it is a draft, whether it targets the default branch, lines added and deleted, files changed,
-        commits, and how many review rounds and pushes it saw.
+        commits, and how many review rounds and pushes it saw. Each record also holds the time after which
+        it is removed and the ids of the players who have a pointer to it.
+      </li>
+      <li>
+        <b>Pointers:</b> for each pull request record your id is on, one small note in your own data with
+        the repository id and the pull request number. Delete uses them to find your records.
       </li>
       <li>
         <b>Reviews:</b> the reviewer's numeric id, whether they approved, asked for changes or commented,
@@ -43,10 +55,15 @@
       <li>
         <b>Combat Log rows:</b> when an event happened, its kind, the repository id and pull request number,
         the points, Power, Zone, level, XP and supplies, the monster it was in the game, and the lines
-        of the score breakdown. They contain no text from GitHub.
+        of the score breakdown. They contain no text from GitHub. An event that earned you nothing leaves
+        a row too, once for each reason on each pull request, with no XP: it says why (a draft, a limit
+        reached, your own pull request, or no access).
       </li>
       <li>
-        <b>Your badge setting:</b> whether the public README badge may show you (on by default).
+        <b>Your badge setting:</b> whether the public README badge may show you (off until you turn
+        it on). <b>A note about your connection:</b> that some work was dropped because the list of
+        installations you can see is out of date, until you sign in again.
+        <b>A summary of last week:</b> XP, acts cleared, the Boss, merges and reviews.
       </li>
       <li>
         <b>Plumbing:</b> the App installations and the repositories they cover, webhook delivery ids so
@@ -68,8 +85,9 @@
       </li>
       <li>Your email address, your real name or your avatar.</li>
       <li>
-        The names of private repositories. Your own are fetched from GitHub live when you look at
-        them.
+        The names of private repositories, or of any repository. The Combat Log shows a pull request
+        number, and adds "in a private repo" for one in a private repository. Nothing fetches or
+        stores a repository name.
       </li>
       <li>Payment details. There is nothing to buy.</li>
     </ul>
@@ -86,20 +104,53 @@
         run and draw the README badge. We do not sell data or use it to profile anyone.
       </li>
       <li>
-        <b>Where:</b> on Amazon Web Services in the US East (N. Virginia, us-east-1) region by default,
-        so if you are outside the United States your data is processed there. The page itself is served
-        by GitHub Pages and holds no personal data.
+        <b>Where:</b> on Amazon Web Services in the US East (N. Virginia, us-east-1) region by default.
+        The page itself is served by GitHub Pages and holds no personal data.
       </li>
     </ul>
   </LegalSection>
 
+  <LegalSection id="basis" title="Our legal reasons">
+    <p>Where the law asks for a reason to process personal data, ours are these.</p>
+    <ul>
+      <li>
+        <b>Performing the service you asked for.</b> When you sign in you ask for a game that follows
+        your pull requests. Storing your game state, scoring your events and showing your Combat Log and
+        badge is that service.
+      </li>
+      <li>
+        <b>Legitimate interest.</b> First, the numeric ids of reviewers who have not signed in, on the
+        record of a pull request that a player is on: some rules need to know that a review happened.
+        It is a number and not a name, it is dropped after 365 days, and it affects the reviewer little.
+        Second, security and running the service: error logs, anonymous counters and the checks that stop
+        a repeated delivery or sign-in.
+      </li>
+      <li>
+        If you object to either, say so through the contact options below, and the record can be
+        removed.
+      </li>
+    </ul>
+  </LegalSection>
+
+  <LegalSection id="transfer" title="Where it is processed">
+    <p>
+      Your data is processed in the United States, on Amazon Web Services. If you live elsewhere,
+      that is a transfer out of your country. It relies on the standard data processing terms Amazon
+      Web Services offers its customers. Mergescape does not claim any certification or approval of
+      its own for transfers.
+    </p>
+  </LegalSection>
+
   <LegalSection id="keep" title="How long we keep it">
     <ul>
-      <li><b>Raw events (Combat Log rows):</b> 90 days, then deleted automatically.</li>
+      <li>
+        <b>Raw events (Combat Log rows, including rows that explain a zero):</b> 90 days, then deleted
+        automatically.
+      </li>
       <li><b>Your profile and weekly run state:</b> until you delete them.</li>
       <li>
-        <b>Pull request and review records:</b> until you delete everything, when the records only you
-        appear in go too.
+        <b>Pull request records, their reviews and your pointers to them:</b> 365 days after the last
+        event on the pull request, then deleted automatically; or sooner, when you delete everything.
       </li>
       <li>
         <b>Webhook delivery ids:</b> 7 days; those noted on a pull request record stay as long as
@@ -123,7 +174,14 @@
       that a review happened. When a player who has signed in wrote, merged or reviewed a pull
       request, its shared record also notes each human review on it: the reviewer's numeric id, the
       verdict, the time and the number of inline comments, even if that reviewer never signed in. It
-      is a number, not a name, and it goes when that pull request record does.
+      is a number, not a name, and it goes when that pull request record does: 365 days after the
+      last event on the pull request at the latest.
+    </p>
+    <p class="dim">
+      If you sign in later and delete your data, your id is taken off every record we can find
+      through your pointers and your Combat Log. A record from before you first signed in, with
+      nothing of yours pointing at it, can keep your id until it expires, 365 days after its last
+      event at the latest.
     </p>
   </LegalSection>
 
@@ -131,11 +189,18 @@
     <ul>
       <li>
         <b>Export:</b> one button in <a href="#/settings">Settings</a> downloads everything we hold about
-        you as a JSON file.
+        you as a JSON file: your own data, and the pull request records your id is on, with your own reviews
+        and comment counts and "someone else" in place of anyone else.
       </li>
       <li>
-        <b>Delete:</b> one button in <a href="#/settings">Settings</a> removes your character and every
-        record that is only yours. The next time you sign in you start again at level 1.
+        <b>Delete:</b> one button in <a href="#/settings">Settings</a> removes your character and your
+        id from every pull request record. A record nobody else is on is deleted. One that others are
+        on keeps its facts for them, with your id replaced by a neutral value and your reviews and comment
+        records removed. The next time you sign in you start again at level 1.
+      </li>
+      <li>
+        <b>Complain:</b> you have the right to complain to a data protection authority, for example the
+        one where you live or work. Please tell us first if you can, so we can put it right.
       </li>
       <li>
         <b>Uninstall:</b> removing the App on GitHub stops its events counting at once. Delete your data
@@ -152,8 +217,9 @@
       <li>
         No tracking cookies, no ads, no analytics and no trackers today. The only cookie is a
         strictly necessary one the server sets for ten minutes while you sign in. Your sign-in
-        token, the week the Mogul reveal last played and your analytics choice live in your
-        browser's local storage on this device. See the <a href="#/cookies">Cookies</a> page.
+        token, the week the Mogul reveal last played, the last week's summary you dismissed and your
+        choices live in your browser's local storage on this device. See the
+        <a href="#/cookies">Cookies</a> page.
       </li>
       <li>
         The page loads its three fonts from Google Fonts, so Google sees your IP address when your
@@ -196,12 +262,13 @@
       chose to pin, and the Old Coin if you found it, and nothing else.
     </p>
     <p>
-      <b>You can turn it off.</b> The switch "Show my badge publicly" in
-      <a href="#/settings">Settings</a> is on by default. Turned off, the same address shows the neutral
-      "unranked" badge that a login nobody has used gets, so it does not even show that you play. Places
-      that have already loaded the picture can keep it for up to 6 hours. The choice is stored with your
-      profile, and the public badge reads it together with the fields above. After you delete your data
-      the badge also shows the neutral "unranked" badge.
+      <b>It is off until you turn it on.</b> The switch "Show my badge publicly" in
+      <a href="#/settings">Settings</a> starts off. Off, the address shows the neutral "unranked" badge
+      that a login nobody has used gets, so it does not even show that you play. Turn it on and it shows
+      what is described above; turn it off again and it goes back. Places that have already loaded the
+      picture can keep it for up to 6 hours. The choice is stored with your profile, and the public badge
+      reads it together with the fields above. After you delete your data the badge also shows the neutral
+      "unranked" badge.
     </p>
   </LegalSection>
 

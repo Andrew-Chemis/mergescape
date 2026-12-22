@@ -407,49 +407,6 @@
           </ul>
         {/if}
       </section>
-
-      <section class="panel" aria-labelledby="sell-heading">
-        <h2 id="sell-heading">
-          Your Charms &middot; {slotsUsed} of {me.charmSlots} slots
-        </h2>
-        {#if me.charms.length > 0}
-          <ul class="sell">
-            {#each me.charms as charm (charm.id)}
-              {@const icon = charmSprite(charm.id)}
-              {@const price = sellPrice(charm)}
-              <li class="sell-row">
-                <span class="mini">
-                  {#if icon}
-                    <Sprite name={icon} scale={2} />
-                  {:else}
-                    <span class="initial" aria-hidden="true">{charm.name.slice(0, 1)}</span>
-                  {/if}
-                </span>
-                <span class="sell-name" id="sell-{charm.id}-name">
-                  {charm.name}{#if (charm.copies ?? 1) > 1}&nbsp;&times;{charm.copies}{/if}
-                </span>
-                <button
-                  type="button"
-                  class="btn small"
-                  disabled={working}
-                  aria-describedby="sell-{charm.id}-name"
-                  onclick={() => void sell(charm, price)}
-                >
-                  Sell &middot; {formatInt(price)} g
-                </button>
-                {#if errors[`sell:${charm.id}`]}
-                  <p class="error" role="alert">{errors[`sell:${charm.id}`]}</p>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          <p class="dim small">
-            A sold Charm pays half its shop price. You can sell any time the shop is open.
-          </p>
-        {:else}
-          <p class="dim">You hold no Charms. Buy one above.</p>
-        {/if}
-      </section>
     {:else}
       <section class="panel" aria-labelledby="closed-heading">
         <h2 id="closed-heading">The shop is closed</h2>
@@ -463,6 +420,50 @@
         <p class="next"><a href="#/map">See the Run Map</a></p>
       </section>
     {/if}
+
+    <section class="panel" aria-labelledby="sell-heading">
+      <h2 id="sell-heading">
+        Your Charms &middot; {slotsUsed} of {me.charmSlots} slots
+      </h2>
+      {#if me.charms.length > 0}
+        <ul class="sell">
+          {#each me.charms as charm (charm.id)}
+            {@const icon = charmSprite(charm.id)}
+            {@const price = sellPrice(charm)}
+            <li class="sell-row">
+              <span class="mini">
+                {#if icon}
+                  <Sprite name={icon} scale={2} />
+                {:else}
+                  <span class="initial" aria-hidden="true">{charm.name.slice(0, 1)}</span>
+                {/if}
+              </span>
+              <span class="sell-name" id="sell-{charm.id}-name">
+                {charm.name}{#if (charm.copies ?? 1) > 1}&nbsp;&times;{charm.copies}{/if}
+              </span>
+              <button
+                type="button"
+                class="btn small"
+                disabled={working}
+                aria-describedby="sell-{charm.id}-name"
+                onclick={() => void sell(charm, price)}
+              >
+                Sell &middot; {formatInt(price)} g
+              </button>
+              {#if errors[`sell:${charm.id}`]}
+                <p class="error" role="alert">{errors[`sell:${charm.id}`]}</p>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        <p class="dim small">
+          A sold Charm pays half its shop price. You can sell at any time, whether the shop is open
+          or not.
+        </p>
+      {:else}
+        <p class="dim">You hold no Charms yet.</p>
+      {/if}
+    </section>
   {/if}
 </Frame>
 
