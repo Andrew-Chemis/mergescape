@@ -4,7 +4,7 @@
  * of them, the export of those records, the zero-XP Combat Log rows, and last week's summary.
  */
 import { CAPS, charmDefinition, makeCharm } from '@mergescape/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { LogResponse, MeResponse } from '../src/api-types';
 import {
   DELETED_ACTOR_ID,
@@ -699,17 +699,19 @@ async function asBeforePointers(game: Game): Promise<void> {
   }
 }
 
-/** Make every call to the table for which `when(input, command name)` holds fail, for both Lambdas' roles. */
-function failWhen(game: Game, when: (input: Record<string, unknown>, command: string) => boolean) {
-  const fake = game.fake as unknown as { dispatch(...args: unknown[]): unknown };
-  const real = fake.dispatch.bind(fake);
-  return vi.spyOn(fake, 'dispatch').mockImplementation((command, allowed, role) => {
-    const input = (command as { input?: Record<string, unknown> }).input ?? {};
-    if (when(input, (command as object).constructor.name)) {
+/** Make every call for which `when(input)` holds fail, for both Lambdas, until the returned function is called. */
+function failWhen(game: Game, when: (input: Record<string, unknown>) => boolean): () => void {
+  const hook = (input: object): void => {
+    if (when(input as Record<string, unknown>)) {
       throw new Error('throttled');
     }
-    return real(command, allowed, role);
-  });
+  };
+  game.intercept.api = hook;
+  game.intercept.ingest = hook;
+  return () => {
+    game.intercept.api = undefined;
+    game.intercept.ingest = undefined;
+  };
 }
 
 const pointersOf = (game: Game, id: number) =>
@@ -816,11 +818,11 @@ describe('the ttl of a PR record never outlives its other items', () => {
     const game = await populated();
     const first = Number(metaOf(game, 17)?.ttl);
     game.clock.now += 40 * DAY;
-    const spy = failWhen(game, (input) =>
+    const heal = failWhen(game, (input) =>
       String((input.Key as { SK?: string })?.SK).startsWith('PRREF#'),
     );
     const reply = await game.deliver(fixtureDelivery('pull_request.synchronize', renumber(17)));
-    spy.mockRestore();
+    heal();
     // The bookkeeping failed and the delivery did not: it was scored and finished, and the failure was logged.
     expect(reply.statusCode).toBe(200);
     expect(game.logs.some((line) => line.includes('ingest.refresh_failed'))).toBe(true);
@@ -887,11 +889,11 @@ describe('an event dropped for want of access (Requirement 2.6)', () => {
   it('does not fail a delivery when its explanation cannot be written, and logs only ids', async () => {
     const game = makeGame();
     await game.signIn(AUTHOR_ID, undefined, LOGINS[AUTHOR_ID]);
-    const spy = failWhen(game, (input) =>
+    const heal = failWhen(game, (input) =>
       String((input.Item as { SK?: string })?.SK).startsWith('EVT#'),
     );
     const reply = await game.deliver(fixtureDelivery('pull_request.opened.draft', renumber(18)));
-    spy.mockRestore();
+    heal();
     expect(reply.statusCode).toBe(200);
     expect(game.logs.some((line) => line.includes('ingest.zero_row_failed'))).toBe(true);
     expect(game.logs.join('')).not.toContain('octo-cat');
@@ -928,13 +930,13 @@ describe('deleting a very large account makes progress on a retry', () => {
   it('removes each pointer and its Combat Log rows once its PR is dealt with', async () => {
     const game = await populated();
     // The delete dies while it deals with PR 18, after PR 17 is done.
-    const spy = failWhen(
+    const heal = failWhen(
       game,
-      (input, command) => command === 'BatchWriteCommand' && JSON.stringify(input).includes('#18'),
+      (input) => 'RequestItems' in input && JSON.stringify(input).includes('#18'),
     );
     await expect(game.db.deleteUser(AUTHOR_ID)).rejects.toThrow('throttled');
     await new Promise((done) => setTimeout(done, 20));
-    spy.mockRestore();
+    heal();
     const own = itemsWithPrefix(game.fake, `USER#${AUTHOR_ID}`).map((item) => String(item.SK));
     expect(own).toContain('PROFILE');
     expect(own).not.toContain(`PRREF#${REPO_ID}#17`);

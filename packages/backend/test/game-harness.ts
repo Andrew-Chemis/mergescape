@@ -64,7 +64,11 @@ export interface Game {
    * Run before each call the api Lambda's client sends (the rollover included): a test sets it to inject a
    * competing write or a failure at one exact point, then usually clears it.
    */
-  intercept: { api?: (input: CommandInput) => Promise<void> | void };
+  intercept: {
+    api?: (input: CommandInput) => Promise<void> | void;
+    /** The same for the ingest Lambda's client. */
+    ingest?: (input: CommandInput) => Promise<void> | void;
+  };
   /** The api's view of the table (the Lambda that also runs the rollover). */
   db: Db;
   clock: { now: number };
@@ -93,18 +97,22 @@ export interface Game {
 
 export function makeGame(): Game {
   const fake = new FakeDynamo({ tableName: TABLE_NAME });
-  const ingestDb = new Db(fake.forRole('ingest', INGEST_ROLE) as unknown as DocClient, TABLE_NAME);
   const intercept: Game['intercept'] = {};
-  const apiClient = fake.forRole('api', API_ROLE);
-  const db = new Db(
-    {
-      send: async (command: unknown) => {
-        await intercept.api?.((command as { input: CommandInput }).input);
-        return apiClient.send(command);
-      },
-    } as unknown as DocClient,
-    TABLE_NAME,
-  );
+  /** A role's client that runs its hook first. The hook sits above the table, so it works on the emulator too. */
+  const dbFor = (name: keyof Game['intercept'], role: Parameters<FakeDynamo['forRole']>[1]): Db => {
+    const client = fake.forRole(name, role);
+    return new Db(
+      {
+        send: async (command: unknown) => {
+          await intercept[name]?.((command as { input: CommandInput }).input);
+          return client.send(command);
+        },
+      } as unknown as DocClient,
+      TABLE_NAME,
+    );
+  };
+  const ingestDb = dbFor('ingest', INGEST_ROLE);
+  const db = dbFor('api', API_ROLE);
   const logs: string[] = [];
   const log: Logger = {
     error(event, context, error) {
