@@ -34,7 +34,9 @@ function run(command, args, input) {
   const result = spawnSync(command, args, { encoding: 'utf8', input });
   if (result.status !== 0) {
     // stderr of `aws` and `gh` names the problem and never repeats stdin.
-    throw new Error(`${command} ${args.slice(0, 2).join(' ')} failed: ${result.stderr ?? result.error}`);
+    throw new Error(
+      `${command} ${args.slice(0, 2).join(' ')} failed: ${result.stderr ?? result.error}`,
+    );
   }
   return result.stdout.trim();
 }
@@ -44,7 +46,12 @@ const aws = (args, input) => run('aws', [...args, '--region', REGION, '--output'
 function putSecret(name, value, overwrite) {
   aws(
     ['ssm', 'put-parameter', '--cli-input-json', 'file:///dev/stdin'],
-    JSON.stringify({ Name: `${PREFIX}/${name}`, Type: 'SecureString', Value: value, Overwrite: overwrite }),
+    JSON.stringify({
+      Name: `${PREFIX}/${name}`,
+      Type: 'SecureString',
+      Value: value,
+      Overwrite: overwrite,
+    }),
   );
 }
 
@@ -73,14 +80,17 @@ if (secrets.has('github-oauth-client-id') && !process.argv.includes('--replace')
   process.exit(1);
 }
 
-const outputs = JSON.parse(aws(['cloudformation', 'describe-stacks', '--stack-name', STACK])).Stacks[0].Outputs;
+const outputs = JSON.parse(aws(['cloudformation', 'describe-stacks', '--stack-name', STACK]))
+  .Stacks[0].Outputs;
 const output = (key) => {
   const value = outputs.find((entry) => entry.OutputKey === key)?.OutputValue;
   if (!value) throw new Error(`Stack ${STACK} has no output ${key}`);
   return value;
 };
 
-const base = JSON.parse(readFileSync(new URL('../../docs/github-app-manifest.json', import.meta.url), 'utf8'));
+const base = JSON.parse(
+  readFileSync(new URL('../../docs/github-app-manifest.json', import.meta.url), 'utf8'),
+);
 const manifest = {
   ...base,
   name: env.APP_NAME ?? base.name,
@@ -114,7 +124,10 @@ async function finish(code) {
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', SELF);
   const send = (status, html) => {
-    response.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    response.writeHead(status, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+    });
     response.end(html);
   };
   if (url.pathname === '/') {
@@ -131,7 +144,10 @@ const server = createServer(async (request, response) => {
   }
   if (url.pathname !== '/created') return send(404, page('Not found', ''));
   if (!matchesState(url.searchParams.get('state')) || !url.searchParams.get('code')) {
-    return send(400, page('That link is not from this setup', '<p>Start again from the first page.</p>'));
+    return send(
+      400,
+      page('That link is not from this setup', '<p>Start again from the first page.</p>'),
+    );
   }
   try {
     const app = await finish(url.searchParams.get('code'));
@@ -139,11 +155,19 @@ const server = createServer(async (request, response) => {
     try {
       run('gh', ['variable', 'set', 'APP_SLUG', '-R', REPO, '--body', app.slug]);
     } catch (error) {
-      console.error(`Set the repository variable APP_SLUG to "${app.slug}" by hand. ${error.message}`);
+      console.error(
+        `Set the repository variable APP_SLUG to "${app.slug}" by hand. ${error.message}`,
+      );
     }
     const install = `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`;
     console.log(`Now choose the repositories that count: ${install}`);
-    send(200, page('The App is connected', `<p><a href="${install}">Choose the repositories that count</a>, then sign in at <a href="${SITE}">${SITE}</a>.</p>`));
+    send(
+      200,
+      page(
+        'The App is connected',
+        `<p><a href="${install}">Choose the repositories that count</a>, then sign in at <a href="${SITE}">${SITE}</a>.</p>`,
+      ),
+    );
     server.close();
     server.closeAllConnections?.();
     setTimeout(() => process.exit(0), 500);
@@ -152,4 +176,6 @@ const server = createServer(async (request, response) => {
     send(500, page('The setup did not finish', '<p>The terminal shows why.</p>'));
   }
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`Open ${SELF} in your browser. Ctrl+C cancels.`));
+server.listen(PORT, '127.0.0.1', () =>
+  console.log(`Open ${SELF} in your browser. Ctrl+C cancels.`),
+);
