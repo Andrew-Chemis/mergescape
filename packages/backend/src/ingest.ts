@@ -17,29 +17,33 @@
  * lease is ended at once, or runs out on its own after `DELIVERY_LEASE_MS` when the Lambda was killed
  * before it could) and GitHub's "Redeliver" completes it:
  *
- *   - the PR records and Combat Log rows are keyed by delivery id and so are idempotent; the push and review
- *     round counters are added once per delivery (the delivery id is recorded on the PR item with the add);
+ *   - the review records and Combat Log rows are keyed by delivery id and so are idempotent; the push and
+ *     review round counters are added once per delivery (the delivery id is recorded on the PR item with the
+ *     add), and so is an inline comment (its id joins the reviewer's `counted` list, which keeps its rank);
  *   - a profile credit is not idempotent by itself, so each one is committed together with a marker on the
- *     profile (`credited`, the last few credit ids), in the same version-guarded write. A credit whose
- *     marker is on the profile is never scored again;
+ *     profile (`credited`, a short hash of each of the last credit ids), in the same version-guarded
+ *     write. A credit whose marker is on the profile is never scored again;
  *   - what the steps after the commit need (the week's XP, the Combat Log row) is written to the delivery's
  *     ledger BEFORE the commit. A later attempt that finds the marker finishes those steps from the ledger:
  *     the Combat Log row is put again (same key), the week is credited once (the credit id is recorded on
  *     the week with the XP), and an Act clear pays its payout once (recorded on the profile) before the act
  *     is claimed, so a crash anywhere in between leaves nothing lost and nothing paid twice.
  *
- * Limits: the profile keeps the last `MAX_CREDITED` credit ids, so the redelivery of a delivery that died
- * after its commit is scored again if more than that many other credits reached the same player in
- * between (a day's work for a very busy player, against a redelivery that is a person pressing a button).
+ * Limits: the profile keeps the markers of the last `MAX_CREDITED` credits, so the redelivery of a delivery
+ * that died after its commit is scored again if more than that many other credits reached the same player in
+ * between (two of the largest bursts, one review with 30 inline comments, or days of ordinary play).
  * An Act clear whose claim fails after its payout is claimed by the next event that reaches the target.
  *
  * Not resumed: the `FEAT#` and `EXPEDITION#` records of the credit (the profile already holds the Feats
  * and the trip, the items are an audit trail), and the Feats a Boss clear unlocks, which a later event
  * re-checks.
  */
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
   addSupplies,
   applyScoreResult,
+  CAPS,
   clearAct,
   createPlayerState,
   evaluateFeats,
@@ -82,15 +86,32 @@ import type {
 import { applyFeats, settleWorld, writeFeats } from './feat-flow';
 import type { Logger } from './log';
 import type { MetricName, Metrics } from './metrics';
-import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
+import {
+  RETRY,
+  SCORING_BUDGET,
+  versionedWrite,
+  waitAllowance,
+  withVersionRetry,
+} from './optimistic';
+import type { RetryClock } from './optimistic';
 import { buildPRState } from './pr-state';
 import { actClearName, depthPatch, scorerStateOf, toPlayerState } from './player';
 import { loadCurrent } from './runs';
 import type { RunContext } from './runs';
 import { randomSeed } from './seed';
 
-/** Credit ids kept on a profile as proof that a credit was committed (the last few). */
-const MAX_CREDITED = 12;
+/** Markers kept on a profile as proof that a credit was committed: more than one burst can push out. */
+const MAX_CREDITED = 64;
+
+/** The marker of one credit: 60 bits of its hash, since every write of the profile pays for the whole list. */
+const creditMarker = (creditId: string): string =>
+  createHash('sha256').update(creditId).digest('base64url').slice(0, 10);
+
+/**
+ * All the waiting between optimistic-lock tries that one delivery may do, across every player it credits and
+ * the loops inside each credit. It keeps the delivery well inside the ingest Lambda's 10 s.
+ */
+export const MAX_DELIVERY_WAIT_MS = 6_000;
 
 export interface IngestContext {
   db: Db;
@@ -105,6 +126,11 @@ export interface IngestContext {
 }
 
 export type ProcessOutcome = 'processed' | 'duplicate' | 'dropped';
+
+/** The context of one delivery being executed: the handler's, and the waiting it has left to spend. */
+interface Execution extends IngestContext {
+  waits: RetryClock;
+}
 
 /** Event kinds that can earn points; the others only maintain PR counters. */
 const SCORING_KINDS: ReadonlySet<GameEvent['kind']> = new Set<GameEvent['kind']>([
@@ -325,8 +351,10 @@ function isRelevant(plan: Plan): boolean {
 
 /** What the attempts at a delivery have decided to credit, by credit id, and a way to write it down. */
 interface Ledger {
+  /** What has been saved, and nothing else. */
   credits: Record<string, DeliveryCredit>;
-  save(): Promise<void>;
+  /** Write the decision for one credit; it joins `credits` once the write has succeeded. */
+  save(creditId: string, decided: DeliveryCredit): Promise<void>;
 }
 
 function creditSuffix(event: PullRequestEvent, deliveryId: string): string {
@@ -461,7 +489,7 @@ function scoreWrite(
  * event that reaches the target finds the payout paid, and claims.
  */
 async function creditWeek(
-  ctx: IngestContext,
+  ctx: Execution,
   userId: number,
   creditId: string,
   credit: DeliveryCredit,
@@ -517,6 +545,7 @@ async function creditWeek(
         { kind: 'boss_cleared', mogul: week.run.mogul },
         now,
         `boss-${weekKey}`,
+        ctx.waits,
       );
     } catch (error) {
       ctx.log.error('ingest.feat_failed', { userId }, error);
@@ -530,7 +559,7 @@ async function creditWeek(
  * idempotent. A failure is not caught: the delivery fails and is released, and its redelivery finishes them.
  */
 async function finishCredit(
-  ctx: IngestContext,
+  ctx: Execution,
   userId: number,
   creditId: string,
   credit: DeliveryCredit,
@@ -552,15 +581,21 @@ async function finishCredit(
 /**
  * Score one event for one player and persist it. The player is loaded with this week's run (started on
  * the spot if the rollover has not reached them), scored, and written with a version condition on the
- * profile; a concurrent write (two webhooks for one player at once) re-reads and re-scores, so caps and
- * Zone always see the latest state. The week gets the XP afterwards, and an act clear pays out.
+ * profile; a concurrent write (webhooks for one player at once) waits, re-reads and re-scores, so Zone, the
+ * opens-per-day cap and everything else read from the player's profile and week are the latest state. The
+ * week gets the XP afterwards, and an act clear pays out.
+ *
+ * `prState` is NOT re-read between tries. The inline-comment cap is exact all the same, because the comment's
+ * rank was claimed before this (`Db#claimInline`) and `prState` carries it. The caps on review decisions and
+ * comment reviews come from the plan phase's read of the PR, so two reviews by one person on one PR that are
+ * processed at the same instant can both count.
  *
  * What the credit decided is written to the delivery's ledger first and the profile write carries the
  * credit's marker, so an attempt that finds the marker (or a credit that never touched the profile) only
  * finishes the steps after it, from the ledger, and never scores twice.
  */
 async function credit(
-  ctx: IngestContext,
+  ctx: Execution,
   ledger: Ledger,
   userId: number,
   event: PullRequestEvent,
@@ -569,87 +604,98 @@ async function credit(
   deliveryId: string,
   now: number,
 ): Promise<void> {
-  const runContext: RunContext = { db: ctx.db, now, newSeed: ctx.newSeed ?? randomSeed };
+  const runContext: RunContext = {
+    db: ctx.db,
+    now,
+    newSeed: ctx.newSeed ?? randomSeed,
+    waits: ctx.waits,
+  };
   const creditId = creditSuffix(event, deliveryId);
-  // Optimistic-lock retries per credited event; when they run out the delivery fails.
-  const credited = await withVersionRetry<void>(async () => {
-    const current = await loadCurrent(runContext, userId);
-    if (!current) {
-      return;
-    }
-    const { profile, player, run } = current;
-    const committed = profile.creditedDeliveries.includes(creditId);
-    const earlier = ledger.credits[creditId];
-    if (earlier && (committed || !earlier.commits)) {
-      // An earlier attempt got this far: finish what it decided on, from the ledger.
-      await finishCredit(ctx, userId, creditId, earlier, player, now);
-      return;
-    }
-    if (committed) {
-      return; // committed, and there was nothing after the commit to finish
-    }
-    const result = score(event, player, prState, now);
-    // What the event does to the character beyond its XP (tasks.md 22): bank its supplies, count it toward
-    // the Feats and unlock the ones it reaches, and after the first one grant the onboarding Charm and send
-    // the onboarding expedition.
-    const scored = applyScoreResult(player, prState, result).player;
-    const banked = addSupplies(scored, result.supplies);
-    const evaluation = evaluateFeats(player, event, prState, result, now);
-    const featured = applyFeats(banked, evaluation, now);
-    let after = featured.player;
-    const gift = onboardingCharm(player, event, result);
-    if (gift) {
-      const granted = grantCharm(after, gift);
-      if (granted.ok) {
-        after = granted.player;
+  const marker = creditMarker(creditId);
+  // Optimistic-lock retries per credited event, with a budget sized for a burst; when they run out the
+  // delivery fails.
+  const credited = await withVersionRetry<void>(
+    async () => {
+      const current = await loadCurrent(runContext, userId);
+      if (!current) {
+        return;
       }
-    }
-    let onboarding: ExpeditionState | null = null;
-    if (result.skip === null && !isBackfill(event) && (player.expedition ?? null) === null) {
-      const sent = sendExpedition(
-        after,
-        ONBOARDING.expedition.region,
-        ONBOARDING.expedition.choice,
-        now,
-        (ctx.rollSeed ?? randomSeed)(),
-      );
-      if (sent.ok) {
-        after = sent.player;
-        onboarding = sent.expedition;
+      const { profile, player, run } = current;
+      const committed = profile.creditedDeliveries.includes(marker);
+      const earlier = ledger.credits[creditId];
+      if (earlier && (committed || !earlier.commits)) {
+        // An earlier attempt got this far: finish what it decided on, from the ledger.
+        await finishCredit(ctx, userId, creditId, earlier, player, now);
+        return;
       }
-    }
-    const depth = depthPatch(player, after);
-    const commits = result.xp > 0 || changesProfile(result) || Object.keys(depth).length > 0;
-    const row = eventRow(userId, event, prState, bundle, result, deliveryId, now);
-    const decided: DeliveryCredit = {
-      week: run.weekKey,
-      xp: result.xp,
-      work: result.work,
-      merge: event.kind === 'pr_merged',
-      review: event.kind === 'review_submitted',
-      row,
-      commits,
-    };
-    const finishes = decided.xp > 0 || row !== null;
-    if (finishes) {
-      ledger.credits[creditId] = decided;
-      await ledger.save();
-    }
-    if (commits) {
-      const write = scoreWrite(profile, run.weekKey, player, after, result, now, depth);
-      write.patch = {
-        ...write.patch,
-        creditedDeliveries: [...profile.creditedDeliveries, creditId].slice(-MAX_CREDITED),
+      if (committed) {
+        return; // committed, and there was nothing after the commit to finish
+      }
+      const result = score(event, player, prState, now);
+      // What the event does to the character beyond its XP (tasks.md 22): bank its supplies, count it toward
+      // the Feats and unlock the ones it reaches, and after the first one grant the onboarding Charm and
+      // send the onboarding expedition.
+      const scored = applyScoreResult(player, prState, result).player;
+      const banked = addSupplies(scored, result.supplies);
+      const evaluation = evaluateFeats(player, event, prState, result, now);
+      const featured = applyFeats(banked, evaluation, now);
+      let after = featured.player;
+      const gift = onboardingCharm(player, event, result);
+      if (gift) {
+        const granted = grantCharm(after, gift);
+        if (granted.ok) {
+          after = granted.player;
+        }
+      }
+      let onboarding: ExpeditionState | null = null;
+      if (result.skip === null && !isBackfill(event) && (player.expedition ?? null) === null) {
+        const sent = sendExpedition(
+          after,
+          ONBOARDING.expedition.region,
+          ONBOARDING.expedition.choice,
+          now,
+          (ctx.rollSeed ?? randomSeed)(),
+        );
+        if (sent.ok) {
+          after = sent.player;
+          onboarding = sent.expedition;
+        }
+      }
+      const depth = depthPatch(player, after);
+      const commits = result.xp > 0 || changesProfile(result) || Object.keys(depth).length > 0;
+      const row = eventRow(userId, event, prState, bundle, result, deliveryId, now);
+      const decided: DeliveryCredit = {
+        week: run.weekKey,
+        xp: result.xp,
+        work: result.work,
+        merge: event.kind === 'pr_merged',
+        review: event.kind === 'review_submitted',
+        row,
+        commits,
       };
-      if (!(await versionedWrite(() => ctx.db.applyScore(userId, profile.version, write)))) {
-        return RETRY;
+      const finishes = decided.xp > 0 || row !== null;
+      // A retry that decides what the ledger already holds has nothing to write.
+      if (finishes && !isDeepStrictEqual(ledger.credits[creditId], decided)) {
+        await ledger.save(creditId, decided);
       }
-      await recordDepth(ctx, userId, featured.unlocked, onboarding, creditId, now);
-    }
-    if (finishes) {
-      await finishCredit(ctx, userId, creditId, decided, after, now);
-    }
-  });
+      if (commits) {
+        const write = scoreWrite(profile, run.weekKey, player, after, result, now, depth);
+        write.patch = {
+          ...write.patch,
+          creditedDeliveries: [...profile.creditedDeliveries, marker].slice(-MAX_CREDITED),
+        };
+        if (!(await versionedWrite(() => ctx.db.applyScore(userId, profile.version, write)))) {
+          return RETRY;
+        }
+        await recordDepth(ctx, userId, featured.unlocked, onboarding, creditId, now);
+      }
+      if (finishes) {
+        await finishCredit(ctx, userId, creditId, decided, after, now);
+      }
+    },
+    SCORING_BUDGET,
+    ctx.waits,
+  );
   if (credited === RETRY) {
     throw new VersionConflictError();
   }
@@ -683,12 +729,50 @@ async function recordDepth(
   }
 }
 
+/**
+ * The rank of an inline comment among its reviewer's counted ones on the PR, claiming it if need be; null
+ * when the cap is full. The plan's read answers when it can, without a write: `counted` is only ever appended
+ * to and is capped, so an id it holds keeps that place, and a list it shows full stays full.
+ */
+async function inlineRank(
+  db: Db,
+  bundle: PRBundle,
+  repoId: number,
+  number: number,
+  reviewerId: number,
+  deliveryId: string,
+): Promise<number | null> {
+  const counted = bundle.inline.find((item) => item.reviewerId === reviewerId)?.counted ?? [];
+  const at = counted.indexOf(deliveryId);
+  if (at !== -1) {
+    return at + 1;
+  }
+  if (counted.length >= CAPS.inlineCommentsPerPrPerReviewer) {
+    return null;
+  }
+  return db.claimInline(repoId, number, { reviewerId, reviewerIsBot: false, deliveryId });
+}
+
+/**
+ * The PR as a claimed inline comment found it: `rank - 1` comments by its reviewer before it, or a full cap
+ * when it got no rank, whatever the plan phase read. The scorer's points, Ink and counter follow from that.
+ */
+function withInlineRank(prState: PRState, reviewerId: number, rank: number | null): PRState {
+  const key = String(reviewerId);
+  const counters = prState.reviewerCounters[key] ?? { decisions: 0, comments: 0, inline: 0 };
+  const inline = rank === null ? CAPS.inlineCommentsPerPrPerReviewer : rank - 1;
+  return {
+    ...prState,
+    reviewerCounters: { ...prState.reviewerCounters, [key]: { ...counters, inline } },
+  };
+}
+
 function reviewTime(submittedAt: string | null): string {
   return submittedAt !== null && REVIEW_TIME.test(submittedAt) ? submittedAt : UNKNOWN_REVIEW_TIME;
 }
 
 async function executePullRequest(
-  ctx: IngestContext,
+  ctx: Execution,
   ledger: Ledger,
   plan: PullRequestPlan,
   deliveryId: string,
@@ -723,16 +807,15 @@ async function executePullRequest(
       deliveryId,
     });
   }
-  if (event.kind === 'review_comment_created' && plan.actor && forPr.reviewerCounters) {
-    await ctx.db.putInline(pr.repoId, pr.number, {
-      reviewerId: event.actor.id,
-      reviewerIsBot: false,
-      deliveryId,
-    });
+  // A comment on one's own PR never counts. Any other takes its place under the cap before it is scored.
+  let actorState = prState;
+  if (event.kind === 'review_comment_created' && plan.actor && event.actor.id !== pr.author.id) {
+    const rank = await inlineRank(ctx.db, bundle, pr.repoId, pr.number, event.actor.id, deliveryId);
+    actorState = withInlineRank(prState, event.actor.id, rank);
   }
 
   if (plan.actor && SCORING_KINDS.has(event.kind)) {
-    await credit(ctx, ledger, plan.actor.id, event, prState, bundle, deliveryId, now);
+    await credit(ctx, ledger, plan.actor.id, event, actorState, bundle, deliveryId, now);
   }
   for (const other of plan.credits) {
     await credit(ctx, ledger, other.profile.id, other.event, prState, bundle, deliveryId, now);
@@ -866,14 +949,19 @@ export async function processDelivery(
 
   const ledger: Ledger = {
     credits: claim.credits,
-    save: () => ctx.db.saveDeliveryCredits(deliveryId, ledger.credits),
+    save: async (creditId, decided) => {
+      const credits = { ...ledger.credits, [creditId]: decided };
+      await ctx.db.saveDeliveryCredits(deliveryId, credits);
+      ledger.credits = credits;
+    },
   };
+  const execution: Execution = { ...ctx, waits: waitAllowance(MAX_DELIVERY_WAIT_MS) };
   try {
     for (const plan of work) {
       if (plan.type === 'installation') {
-        await executeInstallation(ctx, plan.event, now);
+        await executeInstallation(execution, plan.event, now);
       } else {
-        await executePullRequest(ctx, ledger, plan, deliveryId, now);
+        await executePullRequest(execution, ledger, plan, deliveryId, now);
       }
     }
     // The delivery first, then its body: a body that is done while its delivery is not would refuse the

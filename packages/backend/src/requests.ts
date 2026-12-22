@@ -8,6 +8,7 @@
  * taken back field by field whatever else has written to the week since.
  */
 import { isDeepStrictEqual } from 'node:util';
+import { isRecord } from '@mergescape/shared';
 import type { PendingLock, WeekFields, WeekItem, WeekPatch } from './db';
 
 /** Request ids kept per week for replays (docs/api-contract.md). */
@@ -21,9 +22,6 @@ export const MAX_APPLIED_REQUESTS = 10;
  * than 30 s does not belong to a request that is still running: whoever finds it next takes its change back.
  */
 export const PENDING_TTL_MS = 30_000;
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** A copy in JSON terms, the form a value has once it is stored (no `undefined` members). */
 export const stored = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null)) as T;
@@ -89,7 +87,7 @@ export function undoChange(before: unknown, after: unknown, current: unknown): u
   if (isDeepStrictEqual(current, after)) {
     return before;
   }
-  if (isObject(before) && isObject(after) && isObject(current)) {
+  if (isRecord(before) && isRecord(after) && isRecord(current)) {
     const next: Record<string, unknown> = { ...current };
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       const value = undoChange(before[key], after[key], current[key]);

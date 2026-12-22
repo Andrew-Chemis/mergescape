@@ -297,15 +297,6 @@ export function pieceDetail(piece: GearPiece): string {
   return parts.join(' · ');
 }
 
-const TIER_TO_PALETTE: Readonly<Record<GearTier, HeroPalette>> = {
-  leather: 'leather',
-  iron: 'iron',
-  silver: 'silver',
-  mithril: 'mithril',
-  rune: 'rune',
-  dragon: 'dragon',
-};
-
 /**
  * How the hero looks (Requirement 16.4): the palette of the highest tier worn (a Monolith Plate looks
  * like Dragon), and the cape colour (the dye when one is chosen, else the cape piece's own tier). With
@@ -323,7 +314,7 @@ export function heroLook(me: Pick<MeResponse, 'gear' | 'xp'>): {
     }
   }
   const top = GEAR_TIERS[best];
-  const palette = top ? TIER_TO_PALETTE[top] : heroPaletteFor(levelFor(me.xp));
+  const palette: HeroPalette = top ?? heroPaletteFor(levelFor(me.xp));
   const worn = me.gear.equipped.cape;
   if (!worn) {
     return { palette, cape: null };

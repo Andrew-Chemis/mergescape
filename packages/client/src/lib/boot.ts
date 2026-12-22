@@ -8,12 +8,13 @@
  *
  * `?live=1` adds a fixture row that "arrives" a few seconds after load, to watch the score ticker and the
  * level-up flash without a backend.
+ *
+ * The fixture backend is its own chunk, loaded only when the app runs on it.
  */
 import { createHttpApi, readToken } from './api';
 import type { Api } from './api';
-import { createFixtureApi } from './fixtures/api';
-import { FIXTURE_VARIANTS } from './fixtures/state';
-import type { FixtureVariant } from './fixtures/state';
+import { FIXTURE_VARIANTS } from './fixtures/variants';
+import type { FixtureVariant } from './fixtures/variants';
 import { DEFAULT_POLL_MS } from './session.svelte';
 
 export type BootMode = 'fixture' | 'live' | 'signed-out';
@@ -32,16 +33,18 @@ function fixtureVariant(value: string | null): FixtureVariant {
   return FIXTURE_VARIANTS.find((variant) => variant === value) ?? 'active';
 }
 
-export function resolveBoot(
+/** Rejects only when the fixture chunk cannot be loaded. */
+export async function resolveBoot(
   search: string,
   origin: string | null,
   token: string | null = readToken(),
-): Boot {
+): Promise<Boot> {
   const params = new URLSearchParams(search);
   const fixtureParam = params.get('fixture');
   const wantsFixture = fixtureParam !== null && fixtureParam !== '0' && fixtureParam !== '';
   if (wantsFixture || origin === null) {
     const live = params.get('live') === '1';
+    const { createFixtureApi } = await import('./fixtures/api');
     return {
       mode: 'fixture',
       api: createFixtureApi({

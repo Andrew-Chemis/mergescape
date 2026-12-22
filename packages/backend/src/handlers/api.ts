@@ -69,7 +69,7 @@ import { header, json, rawBody, redirect } from '../http';
 import type { FunctionUrlEvent, FunctionUrlResult } from '../http';
 import { signSessionToken, verifySessionToken } from '../jwt';
 import type { Refusal } from '../idempotent';
-import { GITHUB_LOGIN } from '../keys';
+import { EVENT_SK_PREFIX, GITHUB_LOGIN } from '../keys';
 import type { Logger } from '../log';
 import {
   clearedStateCookie,
@@ -140,7 +140,7 @@ const PACK_PATH = /^\/packs\/([^/]+)$/;
 
 /** The sort-key prefix of each group of `USER#` items in the export; anything else goes to `other`. */
 const EXPORT_GROUPS = [
-  ['EVT#', 'events'],
+  [EVENT_SK_PREFIX, 'events'],
   ['WEEK#', 'weeks'],
   ['FEAT#', 'feats'],
   ['EXPEDITION#', 'expeditions'],
@@ -604,7 +604,7 @@ export function createApiHandler(
       if (rowId === null) {
         return json(400, { error: 'invalid_cursor' });
       }
-      beforeSk = `EVT#${rowId}`;
+      beforeSk = `${EVENT_SK_PREFIX}${rowId}`;
     }
     const { rows, nextSk } = await db.listEvents(userId, {
       limit: LOG_PAGE_SIZE,
@@ -612,7 +612,7 @@ export function createApiHandler(
     });
     const body: LogResponse = {
       entries: rows.map(toLogEntry),
-      nextCursor: nextSk ? encodeCursor(nextSk.slice('EVT#'.length)) : null,
+      nextCursor: nextSk ? encodeCursor(nextSk.slice(EVENT_SK_PREFIX.length)) : null,
     };
     return json(200, body);
   }

@@ -787,9 +787,9 @@ describe('Db#deleteUser: PR records', () => {
     SK: `REVIEW#2026-11-09T12:00:00Z#${reviewer}#${id}`,
     reviewer_id: reviewer,
   });
-  const inline = (number: number, reviewer: number, id: string) => ({
+  const inline = (number: number, reviewer: number) => ({
     PK: `PR#7#${number}`,
-    SK: `INLINE#${reviewer}#${id}`,
+    SK: `INLINE#${reviewer}`,
     reviewer_id: reviewer,
   });
 
@@ -798,7 +798,7 @@ describe('Db#deleteUser: PR records', () => {
     await logRows(fake, [1]);
     await put(fake, meta(1, ME, ME));
     await put(fake, review(1, ME, 'r1'));
-    await put(fake, inline(1, ME, 'i1'));
+    await put(fake, inline(1, ME));
     const report = await db.deleteUser(ME);
     expect(report).toEqual({ userItems: 2, prItems: 3 });
     expect(fake.size).toBe(0);
@@ -813,7 +813,7 @@ describe('Db#deleteUser: PR records', () => {
     await put(fake, meta(3, ME));
     await put(fake, review(3, 99, 'r3')); // somebody else reviewed it
     await put(fake, meta(4, ME));
-    await put(fake, inline(4, 99, 'i4')); // somebody else commented inline
+    await put(fake, inline(4, 99)); // somebody else commented inline
     const report = await db.deleteUser(ME);
     expect(report.prItems).toBe(0);
     expect(keysOf(fake.snapshot())).toEqual(
@@ -824,7 +824,7 @@ describe('Db#deleteUser: PR records', () => {
         'PR#7#3 | META',
         'PR#7#3 | REVIEW#2026-11-09T12:00:00Z#99#r3',
         'PR#7#4 | META',
-        'PR#7#4 | INLINE#99#i4',
+        'PR#7#4 | INLINE#99',
       ].sort(),
     );
   });

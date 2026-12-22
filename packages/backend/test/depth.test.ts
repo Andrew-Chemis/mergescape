@@ -790,7 +790,8 @@ describe('POST /expedition/send and /expedition/collect', () => {
     };
     const refused = await g.post('/expedition/send', request);
     g.intercept.api = undefined;
-    expect(raced).toBeGreaterThan(1);
+    // Six writes, each on a profile read again after the last one was lost.
+    expect(raced).toBe(6);
     expect(refused).toEqual({ status: 409, body: { error: 'conflict' } });
     expect((await g.db.getWeekItem(AUTHOR_ID, '2026-46'))?.requestIds).toEqual([]);
     expect(SK_PREFIX(g, 'EXPEDITION#')).toHaveLength(0);

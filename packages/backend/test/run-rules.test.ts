@@ -252,7 +252,7 @@ describe('the scorer sees the stored act (Requirement 7.4)', () => {
     await g.signIn(AUTHOR_ID);
     await setProfile(g, { mogulBag: ['hoodie', 'founder'] });
     expect((await week(g)).mogul).toBe('hoodie');
-    expect(await g.db.updateWeek(AUTHOR_ID, '2026-46', { set })).toBe(true);
+    expect(await g.db.saveWeek(AUTHOR_ID, '2026-46', {}, set)).toBe(true);
     return g;
   }
 
@@ -289,7 +289,12 @@ describe('the scorer sees the stored act (Requirement 7.4)', () => {
 
   it('leaves the merge that clears the Raid untouched, and takes the next one on', async () => {
     const g = await week46({ act: 'raid' });
-    await g.db.updateWeek(AUTHOR_ID, '2026-46', { addWeeklyXp: 1299 });
+    await g.db.addWeekCredit(AUTHOR_ID, '2026-46', {
+      xp: 1299,
+      work: 0,
+      merge: false,
+      review: false,
+    });
     const clearing = await merge(g, 17);
     expect(punished(clearing)).toBe(false);
     expect(clearing?.monster).toBe('silent-monolith');

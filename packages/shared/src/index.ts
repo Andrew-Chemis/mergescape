@@ -1,6 +1,4 @@
 /** Package entry point: everything the backend, client and tests import from `@mergescape/shared`. */
-export const SHARED_PACKAGE = '@mergescape/shared';
-
 export * from './calendar';
 export * from './charms';
 export * from './constants';

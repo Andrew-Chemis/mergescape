@@ -39,10 +39,11 @@ import type {
 export const PACK_KINDS: readonly PackKind[] = ['pledge', 'charm', 'mogul'];
 
 /**
- * The Pledges a pack can offer: the base cards only. An upgraded card (Pair Up) comes from a Boss reward
- * that upgrades the Strike already in the deck (design.md 6.4), never straight from a pack.
+ * The Pledges a pack can offer (the shop's and the free Raid pack alike): the base cards only. An upgraded
+ * card (Pair Up) comes from a Boss reward that upgrades the Strike already in the deck (design.md 6.4), never
+ * straight from a pack.
  */
-const PACK_PLEDGES: readonly PledgeDefinition[] = PLEDGES.filter(
+export const PACK_PLEDGES: readonly PledgeDefinition[] = PLEDGES.filter(
   (definition) => !definition.upgraded,
 );
 

@@ -350,29 +350,46 @@ describe('PR facts and reviews', () => {
       submittedAt: '2026-11-09T09:30:00Z',
       deliveryId: 'd-review-2',
     });
-    await db.putInline(424242, 17, {
-      reviewerId: 2002002,
-      reviewerIsBot: false,
-      deliveryId: 'd-c1',
-    });
-    await db.putInline(424242, 17, {
-      reviewerId: 2002002,
-      reviewerIsBot: false,
-      deliveryId: 'd-c2',
-    });
+    const comment = { reviewerId: 2002002, reviewerIsBot: false };
+    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c1' })).toBe(1);
+    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c2' })).toBe(2);
+    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c1' })).toBe(1);
 
     const bundle = await db.getPR(424242, 17);
     expect(bundle.reviews.map((r) => [r.reviewerId, r.state])).toEqual([
       [7, 'COMMENTED'],
       [2002002, 'APPROVED'],
     ]);
-    expect(bundle.inline).toEqual([
-      { reviewerId: 2002002, count: 1 },
-      { reviewerId: 2002002, count: 1 },
-    ]);
+    expect(bundle.inline).toEqual([{ reviewerId: 2002002, count: 2, counted: ['d-c1', 'd-c2'] }]);
     expect(fake.snapshot().find((item) => String(item.SK).startsWith('REVIEW#'))).toMatchObject({
       pr_key: 'PR#424242#17',
       reviewer_is_bot: false,
+    });
+    auditSchema(fake);
+  });
+
+  it('gives a reviewer ten ranks per PR, and a counted delivery its own rank again', async () => {
+    const { fake, db } = makeDb();
+    const claim = (deliveryId: string, reviewerId = 7, number = 17) =>
+      db.claimInline(424242, number, { reviewerId, reviewerIsBot: false, deliveryId });
+    for (let rank = 1; rank <= 10; rank += 1) {
+      expect(await claim(`d-${rank}`)).toBe(rank);
+    }
+    expect(await claim('d-11')).toBeNull();
+    expect(await claim('d-11')).toBeNull();
+    expect(await claim('d-3')).toBe(3);
+    expect(await claim('d-10')).toBe(10);
+    // Another reviewer, and another PR, have their own ten.
+    expect(await claim('d-12', 8)).toBe(1);
+    expect(await claim('d-13', 7, 18)).toBe(1);
+    expect(fake.peek('PR#424242#17', 'INLINE#7')).toEqual({
+      PK: 'PR#424242#17',
+      SK: 'INLINE#7',
+      pr_key: 'PR#424242#17',
+      reviewer_id: 7,
+      reviewer_is_bot: false,
+      inline_comment_count: 10,
+      counted: Array.from({ length: 10 }, (_, i) => `d-${i + 1}`),
     });
     auditSchema(fake);
   });
@@ -662,28 +679,19 @@ describe('weekly run', () => {
   const getRun = async (db: Db): Promise<RunState | null> =>
     (await db.getWeekItem(USER, '2026-46'))?.run ?? null;
 
-  it('creates once, reads back, adds weekly XP atomically and sets or removes fields', async () => {
+  it('creates once, reads back, and sets or removes fields', async () => {
     const { fake, db } = makeDb();
     expect(await getRun(db)).toBeNull();
     expect(await db.createWeek(USER, run())).toBe(true);
     expect(await db.createWeek(USER, run({ weeklyXp: 99 }))).toBe(false);
     expect(await getRun(db)).toEqual(run());
 
-    expect(await db.updateWeek(USER, '2026-46', { addWeeklyXp: 500 })).toBe(true);
-    expect(await db.updateWeek(USER, '2026-46', { addWeeklyXp: 250 })).toBe(true);
-    expect(
-      await db.updateWeek(USER, '2026-46', {
-        set: { act: 'raid', clearedActs: ['scout'], shopSeed: 7 },
-      }),
-    ).toBe(true);
-    expect(await getRun(db)).toMatchObject({
-      weeklyXp: 750,
-      act: 'raid',
-      clearedActs: ['scout'],
-      shopSeed: 7,
-    });
+    expect(await db.saveWeek(USER, '2026-46', {}, { act: 'raid', clearedActs: ['scout'] })).toBe(
+      true,
+    );
+    expect(await getRun(db)).toMatchObject({ act: 'raid', clearedActs: ['scout'] });
 
-    expect(await db.updateWeek(USER, '2026-46', { set: { act: null } })).toBe(true);
+    expect(await db.saveWeek(USER, '2026-46', {}, { act: null })).toBe(true);
     expect((await getRun(db))?.act).toBeNull();
     expect(fake.snapshot()[0]).not.toHaveProperty('act');
     auditSchema(fake);
@@ -691,7 +699,7 @@ describe('weekly run', () => {
 
   it('does not create a week by updating it', async () => {
     const { fake, db } = makeDb();
-    expect(await db.updateWeek(USER, '2026-46', { addWeeklyXp: 5 })).toBe(false);
+    expect(await db.saveWeek(USER, '2026-46', {}, { act: 'raid' })).toBe(false);
     expect(fake.size).toBe(0);
   });
 
@@ -1080,6 +1088,8 @@ describe('schema guard', () => {
         'state',
         'submitted_at',
         'inline_comment_count',
+        // Bookkeeping, not a fact: the deliveries counted on a reviewer's inline record.
+        'counted',
       ].sort(),
     );
     for (const forbidden of [

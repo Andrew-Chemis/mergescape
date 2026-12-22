@@ -3,6 +3,7 @@ import './lib/theme.css';
 import App from './App.svelte';
 import { apiOrigin, clearToken, consumeSignInHash, signInUrl } from './lib/api';
 import { resolveBoot } from './lib/boot';
+import type { Boot } from './lib/boot';
 import { describeSignInProblem } from './lib/errors';
 import { Session } from './lib/session.svelte';
 import { armSound } from './lib/sound';
@@ -21,25 +22,43 @@ const handOff = consumeSignInHash();
 armSound();
 
 const origin = apiOrigin();
-const boot = resolveBoot(window.location.search, origin);
-const session = new Session(boot.api, {
-  pollMs: boot.pollMs,
-  onUnauthorized: clearToken,
-});
 
-mount(App, {
-  target,
-  props: {
-    session,
-    signInHref: signInUrl(origin),
-    ...(handOff.problem ? { signInNotice: describeSignInProblem(handOff.problem) } : {}),
-    ...(boot.mode === 'live'
-      ? {
-          onSignOut: () => {
-            clearToken();
-            window.location.reload();
-          },
-        }
-      : {}),
+function start(target: HTMLElement, boot: Boot, signInNotice: string | undefined): void {
+  const session = new Session(boot.api, {
+    pollMs: boot.pollMs,
+    onUnauthorized: clearToken,
+  });
+
+  mount(App, {
+    target,
+    props: {
+      session,
+      signInHref: signInUrl(origin),
+      ...(signInNotice !== undefined ? { signInNotice } : {}),
+      ...(boot.mode === 'live'
+        ? {
+            onSignOut: () => {
+              clearToken();
+              window.location.reload();
+            },
+          }
+        : {}),
+    },
+  });
+}
+
+// Not a top-level await: the fixture chunk imports from this one, so this one must finish evaluating for that
+// chunk to run.
+void resolveBoot(window.location.search, origin).then(
+  (boot) => {
+    start(target, boot, handOff.problem ? describeSignInProblem(handOff.problem) : undefined);
   },
-});
+  // Only the demo data is loaded on the way, so that is what did not arrive: say so on Landing.
+  () => {
+    start(
+      target,
+      { mode: 'signed-out', api: null, pollMs: 0 },
+      'The demo data did not load. Reload the page to try again.',
+    );
+  },
+);

@@ -17,7 +17,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { DELIVERY_TTL_SECONDS } from '../src/db';
 import { createIngestHandler, MAX_BODY_BYTES } from '../src/handlers/ingest';
 import type { FunctionUrlEvent } from '../src/http';
-import { INGEST_ROLE, makeIngestHarness, START } from './harness';
+import { ensureRun } from '../src/runs';
+import { INGEST_ROLE, makeIngestHarness, SEED, START } from './harness';
 import type { Harness } from './harness';
 import { auditSchema, itemsWithPrefix } from './support';
 import {
@@ -229,7 +230,9 @@ describe('ingest: signed fixture deliveries end to end', () => {
         submittedAt: '2026-11-09T10:00:00Z',
       },
     ]);
-    expect(pr.inline).toEqual([{ reviewerId: REVIEWER_ID, count: 1 }]);
+    expect(pr.inline).toEqual([
+      { reviewerId: REVIEWER_ID, count: 1, counted: [expect.any(String)] },
+    ]);
   });
 
   it('writes the Combat Log row the client renders', async () => {
@@ -810,6 +813,9 @@ describe('ingest: failures and concurrency', () => {
     const h = makeIngestHarness();
     await h.signIn(AUTHOR_ID);
     h.fake.calls.length = 0;
+    // The week is started first, so the two deliveries race at the credit itself: were it started by them,
+    // the loser of that race would wait out its retry and find the winner done.
+    await ensureRun({ db: h.db, now: START, newSeed: () => SEED }, AUTHOR_ID);
     const opened = (number: number) =>
       fixtureDelivery('pull_request.opened', (payload) => {
         payload.number = number;
@@ -822,7 +828,7 @@ describe('ingest: failures and concurrency', () => {
     // One open earned the daily bonus (30 points -> 71 XP), the other did not (10 points -> 23 XP).
     expect(profile?.xp).toBe(94);
     expect(profile?.opensCount).toBe(2);
-    // Version 1 is the lazy start of the week; each credit then adds one.
+    // Version 1 is the start of the week; each credit then adds one.
     expect(profile?.version).toBe(3);
     const rows = (await h.db.listEvents(AUTHOR_ID, { limit: 5 })).rows;
     expect(rows).toHaveLength(2);
