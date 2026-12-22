@@ -91,7 +91,7 @@ describe('expedition views', () => {
       ['crossroads-of-wix', true],
       ['orrl-falls', true],
       ['silverhall', true],
-      ['koko-deep-woods', false],
+      ['koko-deep-woods', true],
       ['mazu-deep', false],
       ['quu-spire', false],
       ['garbage-collector', false],

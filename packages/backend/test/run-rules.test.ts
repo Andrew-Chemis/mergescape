@@ -31,14 +31,20 @@ async function setProfile(
   await g.db.saveProfile(id, profile?.version ?? 0, patch);
 }
 
-const FOUNDER_SEED = 13;
+/**
+ * Open the current week with the Founder as its Mogul. A new character never draws him first, so the
+ * profile's bag is put where a later week would have it.
+ */
+async function founderWeek(g: Game): Promise<WeekSummary> {
+  await setProfile(g, { mogulBag: ['founder', 'hoodie'] });
+  return week(g);
+}
 
 describe("the Founder's Board", () => {
   it('takes a Charm on Wednesday, returns it on Friday with +0.25 Power, and stores both', async () => {
     const g = makeGame();
-    g.seeds.push(FOUNDER_SEED);
     await g.signIn(AUTHOR_ID);
-    expect((await week(g)).mogul).toBe('founder');
+    expect((await founderWeek(g)).mogul).toBe('founder');
     await setProfile(g, { charms: [charm('rubber-duck')] });
 
     g.clock.now = START + DAY; // Tuesday: the Board has not acted
@@ -66,9 +72,8 @@ describe("the Founder's Board", () => {
 
   it('stores the gold of the copy the Board has to sell when it returns a Charm the player now holds twice', async () => {
     const g = makeGame();
-    g.seeds.push(FOUNDER_SEED);
     await g.signIn(AUTHOR_ID);
-    await week(g);
+    await founderWeek(g);
     await setProfile(g, { charms: [charm('rubber-duck')] });
     g.clock.now = START + 2 * DAY; // Wednesday: the Board takes the Charm
     expect((await me(g)).charms).toEqual([]);
@@ -89,8 +94,8 @@ describe("the Founder's Board", () => {
 
   it('pays four times the gold for points in a Founder week', async () => {
     const g = makeGame();
-    g.seeds.push(FOUNDER_SEED);
     await g.signIn(AUTHOR_ID);
+    await founderWeek(g);
     await g.deliver(fixtureDelivery('pull_request.opened'));
     // The open scores 10 points, halved to 5 by the Founder, plus the 20 of the day's first event: 25.
     // At 1 gold per 10 points that is 2, times four: 8 gold (an ordinary week pays 3).
@@ -237,5 +242,79 @@ describe('a rollover that fails for one profile', () => {
       g.fake.calls.filter((call) => call.operation === 'Scan').length - scans.length,
     ).toBeGreaterThanOrEqual(3);
     expect(HOUR).toBeGreaterThan(0);
+  });
+});
+
+describe('the scorer sees the stored act (Requirement 7.4)', () => {
+  /** A Hoodie week for a signed-in author, the stored run moved to `set`. */
+  async function week46(set: { act: 'scout' | 'raid' | 'boss' | null }): Promise<Game> {
+    const g = makeGame();
+    await g.signIn(AUTHOR_ID);
+    await setProfile(g, { mogulBag: ['hoodie', 'founder'] });
+    expect((await week(g)).mogul).toBe('hoodie');
+    expect(await g.db.saveWeek(AUTHOR_ID, '2026-46', {}, set)).toBe(true);
+    return g;
+  }
+
+  const merge = async (g: Game, number: number) => {
+    const result = await g.deliver(
+      fixtureDelivery('pull_request.closed.merged', (payload) => {
+        payload.number = number;
+        (payload.pull_request as Record<string, unknown>).number = number;
+      }),
+    );
+    expect(result.statusCode).toBe(200);
+    return (await rows(g))[0];
+  };
+  /** Nobody reviewed the fixture's merge, so the Hoodie always sends it to the Metaverse at x0.75. */
+  const punished = (row: Awaited<ReturnType<typeof merge>>) =>
+    row?.breakdown.some((line) => line.label.includes('The Hoodie: not merged fast'));
+
+  it('fights the Mogul on a Monday once the stored run is in the Boss act, and after it', async () => {
+    for (const act of ['boss', null] as const) {
+      const g = await week46({ act });
+      const row = await merge(g, 17);
+      expect(row?.monster).toBe('hoodie');
+      expect(punished(row)).toBe(true);
+    }
+  });
+
+  it('does not on a Friday while the Raid stands', async () => {
+    const g = await week46({ act: 'raid' });
+    g.clock.now = START + 4 * DAY;
+    const row = await merge(g, 17);
+    expect(row?.monster).toBe('silent-monolith');
+    expect(punished(row)).toBe(false);
+  });
+
+  it('leaves the merge that clears the Raid untouched, and takes the next one on', async () => {
+    const g = await week46({ act: 'raid' });
+    await g.db.addWeekCredit(AUTHOR_ID, '2026-46', {
+      xp: 1299,
+      work: 0,
+      merge: false,
+      review: false,
+    });
+    const clearing = await merge(g, 17);
+    expect(punished(clearing)).toBe(false);
+    expect(clearing?.monster).toBe('silent-monolith');
+    expect((await week(g)).act).toBe('boss');
+    const next = await merge(g, 18);
+    expect(punished(next)).toBe(true);
+    expect(next?.monster).toBe('hoodie');
+  });
+
+  it('adds the work of each scored merge to the week, once however often it is delivered', async () => {
+    const g = await week46({ act: 'scout' });
+    const event = fixtureDelivery('pull_request.closed.merged');
+    await g.deliver(event);
+    const stored = async () => (await g.db.getWeekItem(AUTHOR_ID, '2026-46'))?.run;
+    const [row] = await rows(g);
+    const once = Math.round((row?.points ?? 0) * (row?.power ?? 0));
+    expect(once).toBeGreaterThan(0);
+    expect((await stored())?.weeklyWork).toBe(once);
+    await g.deliver(event);
+    expect((await stored())?.weeklyWork).toBe(once);
+    auditSchema(g.fake);
   });
 });

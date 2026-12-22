@@ -44,27 +44,21 @@ Content counts are not art counts. For the budget's "unique art" columns:
 
 ## Onboarding tuning
 
-Game-design.md section 10 promises a normal first week reaches the Boss act, and section 2 wants the first Boss to fall in the second week at the latest, not the fourth. [`packages/shared/src/onboarding.test.ts`](../packages/shared/src/onboarding.test.ts) runs fixture weeks through the real rules (`startRun`, `score`, `applyScoreResult`, `addWeeklyXp`, `clearAct`, in the order the backend runs them) with no Charms, no Pledges played, no gear and no expedition: a new player has at least the free Common Charm, so these numbers are a floor.
+The first Boss may fall in week 1. Game-design.md sections 2 and 10 now agree on that, which settles the question this section used to leave open (2026-12-22). A new character starts on the flat base, so the week 1 targets are 800, 1,300 and 1,800 XP, and the first Mogul is never The Founder.
 
-**A modest first week** is 3 merges with an approval and 5 reviews, Monday to Friday, for a brand-new character with the flat targets (1,200, 2,000 and 3,000 XP).
+[`packages/shared/src/onboarding.test.ts`](../packages/shared/src/onboarding.test.ts) runs fixture weeks through the real rules with no Charms, no Pledges played, no gear and no expedition. A new player has at least the free Common Charm, so its numbers are a floor. Measured per Mogul:
 
-| Boss Mogul of the week | Weekly XP | Level at the end | Acts cleared                                  |
-| ---------------------- | --------: | ---------------: | --------------------------------------------- |
-| The Founder (hardest)  |     2,385 |                3 | Scout (Wed), Raid (Fri); **Boss act reached** |
-| The Turtleneck         |     5,577 |                4 | Scout, Raid (Wed), Boss (Fri)                 |
-| The Rocket Man         |     5,650 |                4 | Scout, Raid (Wed), Boss (Fri)                 |
-| The Two-Pizza Boss     |     6,128 |                4 | Scout, Raid (Wed), Boss (Fri)                 |
-| The Leather Jacket     |     6,427 |                4 | Scout, Raid (Wed), Boss (Thu)                 |
-| The Hoodie             |     7,534 |                4 | Scout, Raid (Wed), Boss (Fri)                 |
+| Boss Mogul of week 1 | Weekly XP | Level at the end | Acts cleared                        |
+| -------------------- | --------: | ---------------: | ----------------------------------- |
+| The Turtleneck       |     3,574 |                3 | Scout (Tue), Raid (Wed), Boss (Thu) |
+| The Rocket Man       |     3,619 |                3 | Scout (Tue), Raid (Wed), Boss (Thu) |
+| The Two-Pizza Boss   |     3,913 |                4 | Scout (Tue), Raid (Wed), Boss (Thu) |
+| The Leather Jacket   |     4,172 |                4 | Scout (Tue), Raid (Wed), Boss (Thu) |
+| The Hoodie           |     4,851 |                4 | Scout (Tue), Raid (Wed), Boss (Thu) |
 
-- **The Scout and the Raid clear and the Boss act is reached, for every Mogul.** That is the result the test pins.
-- **The same player's second week** (same activity) clears all three acts with every one of those first weeks behind it, by Wednesday, with 13,700 to 19,000 XP. The first Renown therefore arrives **no later than week 2** for every Mogul draw, and exactly in week 2 under the Founder.
-- **A power user** (9 approved merges and 18 reviews a week) clears all three acts on Monday or Tuesday of week 1 (17,800 to 113,000 XP) and again in week 2 (218,000 to 371,000 XP), which is a Boss clear and +1 Renown in each.
-
-**Finding for the owner.** No constant was changed, because the two things the test was asked to prove hold. But section 2 says the first Boss "should fall in the player's **second** week", and section 10 says a normal first week "clears it" with Renown 1: the two disagree, and the numbers side with section 10. A modest first week clears the Boss in 5 of the 6 draws, because Zone grows with level, so XP per event roughly triples within the week while the flat targets stay put. Making the Boss reliably fall in week 2 would take a first-week Boss target above the 7,534 XP a modest week reaches under the kindest Mogul, while the Raid target must stay under the 2,385 it reaches under the hardest; the Boss target is 1.5 times the Raid target, so no single flat base does both. The options are a first-week rule (for example, Act III opens in the second run for a new character) or accepting section 10's version. The test states the guarantee that holds today: Scout and Raid in week 1, Boss by week 2.
+A modest week is 3 merges with an approval and 5 reviews. The first Renown therefore comes in week 1 for every Mogul a new character can draw. Week 2 is a real fight: the targets now follow the player's own work, so whether its Boss falls depends on the Mogul drawn.
 
 ## What is not done
 
 - Charm art: 9 of the 12 Charms have no icon.
 - Backdrops for the Dependency Mines, Release Peaks and The Rebase Abyss (the month-6 and month-12 columns).
-- The first-week Boss question above.

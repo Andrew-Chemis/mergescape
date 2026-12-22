@@ -479,8 +479,8 @@ describe('Vouchers in the shop', () => {
       rerolls: 0,
     };
     const bought = must(buyVoucher(player, open(player, SEED, stock)));
-    expect(bought.player.zoneExponent).toBe(1.65);
-    expect(player.zoneExponent).toBe(1.6);
+    expect(bought.player.zoneExponent).toBe(1.3);
+    expect(player.zoneExponent).toBe(1.25);
   });
 
   it('fails on a closed shop, an empty shelf, short gold, or a Voucher already owned', () => {

@@ -6,11 +6,17 @@ import {
   SIZE_POINTS,
   SOLO_KILL_MULTIPLIER,
 } from './constants';
-import { actWindow, DAY_MS, utcDay } from './calendar';
+import { DAY_MS, utcDay } from './calendar';
 import { hasCharmEffect, partyBonusPoints, riposteMultiplier } from './charms';
 import { levelFor } from './d2table';
 import { mergeFacts } from './facts';
-import { activeMogul, mogulFactors, mogulGoldMultiplier, mogulSizeLines } from './moguls';
+import {
+  activeMogul,
+  bossActReached,
+  mogulFactors,
+  mogulGoldMultiplier,
+  mogulSizeLines,
+} from './moguls';
 import { evaluatePledges } from './pledges';
 import { computePower, powerBreakdown, powerContext, powerOf } from './power';
 import { stateUpdates } from './progress';
@@ -47,8 +53,8 @@ import type {
 } from './types';
 
 // ---------------------------------------------------------------------------------------------
-// Small pure helpers (exported: the client previews and the tests use them; `utcDay` and `actWindow`
-// live in calendar.ts)
+// Small pure helpers (exported: the client previews and the tests use them; `utcDay` lives in
+// calendar.ts)
 // ---------------------------------------------------------------------------------------------
 
 /** Size points on merge: `min(120, round(40 * log2(1 + lines / 50)))`. */
@@ -64,7 +70,7 @@ export function zoneFor(level: number, exponent: number): number {
   return Math.pow(level + 1, exponent);
 }
 
-/** Weekly streak points for `weeks` consecutive weeks: 50 per week, the week count capped at 10. */
+/** Weekly streak points at `weeks` active weeks: 50 per week, the week count capped at 10. */
 export function streakPoints(weeks: number): number {
   return POINTS.streakPerWeek * Math.min(CAPS.streakWeeks, weeks);
 }
@@ -140,9 +146,8 @@ function monsterContext(pr: PRState, overrides: Partial<MonsterContext>): Monste
 }
 
 /** Bestiary rules from design.md section 7.1, most specific first. Merge Goblin is the default. */
-function chooseMonster(ctx: MonsterContext, player: PlayerState, now: number): MonsterId {
-  const window = actWindow(now);
-  if (ctx.merged && window === 'boss' && player.moguls.current !== null) {
+function chooseMonster(ctx: MonsterContext, player: PlayerState): MonsterId {
+  if (ctx.merged && bossActReached(player) && player.moguls.current !== null) {
     return player.moguls.current;
   }
   if (ctx.inlineAfter !== null && ctx.inlineAfter >= MONSTER_RULES.nitpickInlineComments) {
@@ -157,7 +162,7 @@ function chooseMonster(ctx: MonsterContext, player: PlayerState, now: number): M
       return 'scope-creep';
     }
   }
-  if (ctx.merged && window === 'raid' && ctx.reviewCount === 0) {
+  if (ctx.merged && player.week.act === 'raid' && ctx.reviewCount === 0) {
     return 'silent-monolith';
   }
   if (ctx.syncCount >= MONSTER_RULES.flakyPushes) {
@@ -192,7 +197,6 @@ function scoreOpened(event: PROpenedEvent, player: PlayerState, pr: PRState, now
     monster: chooseMonster(
       monsterContext(pr, { linesChanged: stats ? stats.additions + stats.deletions : 0 }),
       player,
-      now,
     ),
   };
 }
@@ -201,7 +205,6 @@ function scoreMerged(
   event: PRMergedEvent,
   player: PlayerState,
   pr: PRState,
-  now: number,
   mogul: MogulId | null,
 ): Outcome {
   if (!event.pr.merged) {
@@ -254,17 +257,11 @@ function scoreMerged(
         mergedAt: event.pr.mergedAt,
       }),
       player,
-      now,
     ),
   };
 }
 
-function scoreReview(
-  event: ReviewSubmittedEvent,
-  player: PlayerState,
-  pr: PRState,
-  now: number,
-): Outcome {
+function scoreReview(event: ReviewSubmittedEvent, player: PlayerState, pr: PRState): Outcome {
   const reviewerId = event.actor.id;
   const current = reviewerCountersFor(pr, reviewerId);
   const decision = event.state !== 'COMMENTED';
@@ -306,7 +303,6 @@ function scoreReview(
     monster: chooseMonster(
       monsterContext(pr, { inlineAfter: current.inline, reviewRounds }),
       player,
-      now,
     ),
   };
 }
@@ -315,7 +311,6 @@ function scoreInlineComment(
   event: ReviewCommentCreatedEvent,
   player: PlayerState,
   pr: PRState,
-  now: number,
 ): Outcome {
   const reviewerId = event.actor.id;
   const current = reviewerCountersFor(pr, reviewerId);
@@ -332,16 +327,11 @@ function scoreInlineComment(
       player: {},
       pr: { reviewerCounters: { reviewerId, counters: { ...current, inline: inlineAfter } } },
     },
-    monster: chooseMonster(monsterContext(pr, { inlineAfter }), player, now),
+    monster: chooseMonster(monsterContext(pr, { inlineAfter }), player),
   };
 }
 
-function scoreVerifiedKill(
-  event: VerifiedKillEvent,
-  player: PlayerState,
-  pr: PRState,
-  now: number,
-): Outcome {
+function scoreVerifiedKill(event: VerifiedKillEvent, player: PlayerState, pr: PRState): Outcome {
   if (!event.pr.merged) {
     return skipped('not_scoring');
   }
@@ -360,17 +350,11 @@ function scoreVerifiedKill(
         mergedAt: event.pr.mergedAt,
       }),
       player,
-      now,
     ),
   };
 }
 
-function scoreRiposteCredit(
-  event: RiposteCreditEvent,
-  player: PlayerState,
-  pr: PRState,
-  now: number,
-): Outcome {
+function scoreRiposteCredit(event: RiposteCreditEvent, player: PlayerState, pr: PRState): Outcome {
   if (!event.pr.merged || !hasCharmEffect(player, 'riposte')) {
     return skipped('not_scoring');
   }
@@ -395,14 +379,14 @@ function scoreRiposteCredit(
         mergedAt: event.pr.mergedAt,
       }),
       player,
-      now,
     ),
   };
 }
 
 function scoreStreak(event: WeeklyStreakEvent, player: PlayerState): Outcome {
   if (!event.qualified) {
-    return skipped('not_scoring', { player: { streakWeeks: 0 }, pr: {} });
+    // No punishment (game-design.md pillar 4): a missed week pauses the count and never resets it.
+    return skipped('not_scoring', { player: {}, pr: {} });
   }
   const weeks = player.counters.streakWeeks + 1;
   return {
@@ -448,24 +432,24 @@ function classify(
     case 'pr_opened':
       return scoreOpened(event, player, pr, now);
     case 'pr_merged':
-      return scoreMerged(event, player, pr, now, mogul);
+      return scoreMerged(event, player, pr, mogul);
     case 'review_submitted':
       return event.actor.id === event.pr.author.id
         ? skipped('own_pr')
-        : scoreReview(event, player, pr, now);
+        : scoreReview(event, player, pr);
     case 'review_comment_created':
       // Replying to feedback on your own PR is not reviewing.
       return event.actor.id === event.pr.author.id
         ? skipped('own_pr')
-        : scoreInlineComment(event, player, pr, now);
+        : scoreInlineComment(event, player, pr);
     case 'verified_kill':
       return event.actor.id === event.pr.author.id
         ? skipped('own_pr')
-        : scoreVerifiedKill(event, player, pr, now);
+        : scoreVerifiedKill(event, player, pr);
     case 'riposte_credit':
       return event.actor.id === event.pr.author.id
         ? skipped('own_pr')
-        : scoreRiposteCredit(event, player, pr, now);
+        : scoreRiposteCredit(event, player, pr);
   }
 }
 
@@ -509,7 +493,7 @@ function structuralHalvings(
  * @param event  normalised webhook event, or a synthetic one (`verified_kill`, `weekly_streak`)
  * @param player the credited player's state before the event
  * @param pr     the PR's state before the event; pass `createPRState(event.pr)` for an unseen PR
- * @param now    epoch milliseconds; decides the UTC day for caps and the act window for monsters
+ * @param now    epoch milliseconds; decides the UTC day for caps and the daily first event
  */
 export function score(
   event: GameEvent,
@@ -517,9 +501,9 @@ export function score(
   pr: PRState,
   now: number,
 ): ScoreResult {
-  // The Mogul whose modifier applies to this event (none for the weekly streak, and outside the Boss
-  // window for the Moguls that only take effect then).
-  const mogul = activeMogul(player, event, now);
+  // The Mogul whose modifier applies to this event (none for the weekly streak, and before the Raid
+  // clears for the Moguls that only take effect then).
+  const mogul = activeMogul(player, event);
   const outcome = classify(event, player, pr, now, mogul);
   const level = levelFor(player.xp);
   const zone = zoneFor(level, player.zoneExponent);
@@ -533,6 +517,7 @@ export function score(
       zone,
       level,
       xp: 0,
+      work: 0,
       skill: null,
       skillXp: emptySkillXp(),
       supplies: emptySupplies(),
@@ -623,6 +608,7 @@ export function score(
     zone,
     level,
     xp,
+    work: Math.round(points * power),
     skill: outcome.skill,
     skillXp,
     supplies: sumSupplies(

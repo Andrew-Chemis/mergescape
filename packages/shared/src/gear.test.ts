@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GEAR_TIERS, POWER_CAP, REGION_RULES } from './constants';
+import { GEAR_TIER_RULES, GEAR_TIERS, POWER_CAP, REGION_RULES } from './constants';
 import type { Affix, GearTier } from './constants';
 import { D2_XP } from './d2table';
 import {
@@ -194,10 +194,13 @@ describe('tier unlocks (game-design.md 7.1)', () => {
   });
 
   it('Silver opens at Silverhall and Dragon at the Garbage Collector, whatever the level', () => {
-    expect(tierUnlocked(at(1, 15), 'silver')).toBe(false);
-    expect(tierUnlocked(at(1, 16), 'silver')).toBe(true);
-    expect(tierUnlocked(at(1, 63), 'dragon')).toBe(false);
-    expect(tierUnlocked(at(1, 64), 'dragon')).toBe(true);
+    expect(tierUnlocked(at(1, 8), 'silver')).toBe(false);
+    expect(tierUnlocked(at(1, 9), 'silver')).toBe(true);
+    expect(tierUnlocked(at(1, 37), 'dragon')).toBe(false);
+    expect(tierUnlocked(at(1, 38), 'dragon')).toBe(true);
+    // The gates are the regions' own.
+    expect(GEAR_TIER_RULES.silver.unlockRenown).toBe(REGION_RULES.silverhall.renown);
+    expect(GEAR_TIER_RULES.dragon.unlockRenown).toBe(REGION_RULES['garbage-collector'].renown);
     // The other tiers have no region unlock.
     expect(tierUnlocked(at(1, 99), 'mithril')).toBe(false);
     expect(tierUnlocked(at(1, 99), 'rune')).toBe(false);

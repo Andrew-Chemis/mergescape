@@ -135,6 +135,8 @@ export interface RunState {
   act: ActId | null;
   clearedActs: ActId[];
   weeklyXp: number;
+  /** The week's work, XP before Zone (`ScoreResult.work`): what the next runs' targets come from. */
+  weeklyWork: number;
   targets: Record<ActId, number>;
   mogul: MogulId;
   hand: Pledge[];
@@ -263,10 +265,12 @@ export interface MogulHook {
   boardWeek: string | null;
 }
 
-/** Week-scoped state of the Charms. Reset each Monday by `startRun`. */
+/** Week-scoped state the scorer reads: a Charm's charge and the act. Reset each Monday by `startRun`. */
 export interface WeekHook {
   /** Loaded Dice has been spent this week. */
   loadedDiceUsed: boolean;
+  /** The run's act as the event is scored, or null once the Boss act has cleared (`RunState.act`). */
+  act: ActId | null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -388,7 +392,7 @@ export interface PlayerCounters {
   opens: { day: string; count: number };
   /** UTC day of the last daily first-event bonus; null if never granted. */
   dailyFirstDay: string | null;
-  /** Consecutive qualifying weeks so far. */
+  /** Qualifying weeks so far; a missed week pauses the count and never resets it. */
   streakWeeks: number;
 }
 
@@ -416,7 +420,7 @@ export interface PlayerState {
   /** Cumulative character XP. Level is `levelFor(xp)`. */
   xp: number;
   skillXp: SkillXp;
-  /** Zone exponent: 1.6, or 1.65 once Overclock is owned. */
+  /** Zone exponent: 1.25, or 1.30 once Overclock is owned. */
   zoneExponent: number;
   counters: PlayerCounters;
   charms: readonly Charm[];
@@ -716,6 +720,8 @@ export interface ScoreResult {
   level: number;
   /** `floor(points * power * zone)`, credited to character XP and split across skills. */
   xp: number;
+  /** `round(points * power)`: the XP before Zone, which the run adds up to set later targets. */
+  work: number;
   /** The skill that earned the event's own points; null when nothing scored. */
   skill: Skill | null;
   /** XP per skill; values sum to `xp`. The daily first-event bonus goes to Endurance. */

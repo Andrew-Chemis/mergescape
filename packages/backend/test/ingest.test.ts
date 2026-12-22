@@ -1,9 +1,13 @@
 import {
+  applyFeatEvaluation,
   applyScoreResult,
   createPlayerState,
   createPRState,
+  evaluateFeats,
+  grantCharm,
   levelFor,
   normalize,
+  onboardingCharm,
   POINTS_PER_GOLD,
   score,
   verifiedKillEvents,
@@ -90,10 +94,15 @@ function oracle(steps: Step[], linked: readonly number[]): Expected {
     const player = isLinked ? get(id) : createPlayerState(id);
     const result = score(event, player, pr, now);
     const next = applyScoreResult(player, pr, result);
+    // The first event of a character also grants the onboarding Charm (read from the Feat counters).
+    let after = applyFeatEvaluation(next.player, evaluateFeats(player, event, pr, result, now));
+    const gift = 'pr' in event ? onboardingCharm(player, event, result) : null;
+    const granted = gift ? grantCharm(after, gift) : null;
+    after = granted?.ok ? granted.player : after;
     pr = next.pr;
     if (isLinked) {
       players.set(id, {
-        ...next.player,
+        ...after,
         gold: get(id).gold + Math.floor(result.points / POINTS_PER_GOLD),
       });
       if (result.skip === null) {
@@ -171,13 +180,13 @@ describe('ingest: signed fixture deliveries end to end', () => {
     const expected = oracle(PR_LIFE, [AUTHOR_ID, REVIEWER_ID]);
     await expectProfilesMatch(h, expected);
 
-    // Anchors that do not depend on the oracle: level 1 Zone is 2^1.6 = 3.0314.
+    // Anchors that do not depend on the oracle: level 1 Zone is 2^1.25 = 2.3784.
     const author = await h.db.getProfile(AUTHOR_ID, true);
     const reviewer = await h.db.getProfile(REVIEWER_ID, true);
-    // opened: (10 + 20 daily) * 3.0314 = 90; merged with a party bonus: (90 + 112 + 30) * 3.0314 = 703
-    expect(author?.xp).toBe(90 + 703);
-    // review 60 pts -> 181, inline 5 -> 15, verified kill 25 -> 75
-    expect(reviewer?.xp).toBe(181 + 15 + 75);
+    // opened: (10 + 20 daily) * 2.3784 = 71; merged with a party bonus: (90 + 112 + 30) * 2.3784 = 551
+    expect(author?.xp).toBe(71 + 551);
+    // review 60 pts -> 142, which grants Rubber Duck (+0.25 Power); inline 5 -> 14, verified kill 25 -> 74
+    expect(reviewer?.xp).toBe(142 + 14 + 74);
     expect(author?.gold).toBe(Math.floor(30 / POINTS_PER_GOLD) + Math.floor(232 / POINTS_PER_GOLD));
 
     expect(await eventKinds(h, AUTHOR_ID)).toEqual(['pr_opened', 'pr_merged']);
@@ -249,7 +258,7 @@ describe('ingest: signed fixture deliveries end to end', () => {
       points: 232,
       power: 1,
       level: 1,
-      xp: 703,
+      xp: 551,
       skill: 'smithing',
       monster: 'merge-goblin',
       additions: 250,
@@ -668,7 +677,7 @@ describe('ingest: attribution', () => {
       suspended: false,
     });
     await deliver(h, fixtureDelivery('pull_request.opened'));
-    expect((await h.db.getProfile(AUTHOR_ID))?.xp).toBe(90);
+    expect((await h.db.getProfile(AUTHOR_ID))?.xp).toBe(71);
   });
 
   it('drops events from a suspended or deleted installation even if the profile lists it', async () => {
@@ -766,10 +775,10 @@ describe('ingest: failures and concurrency', () => {
     expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(0);
 
     expect((await deliver(h, event)).statusCode).toBe(200);
-    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(90);
+    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(71);
     // A third delivery of the same id is now a duplicate.
     await deliver(h, event);
-    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(90);
+    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(71);
     expect(h.metrics.totals.get('duplicates')).toBe(1);
   });
 
@@ -788,9 +797,9 @@ describe('ingest: failures and concurrency', () => {
       return send(command);
     });
     expect((await deliver(h, event)).statusCode).toBe(500);
-    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(90);
+    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(71);
     expect((await deliver(h, event)).statusCode).toBe(200);
-    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(90);
+    expect((await h.db.getProfile(AUTHOR_ID, true))?.xp).toBe(71);
   });
 
   it('answers 500 and logs only the error name when the secret cannot be read', async () => {
@@ -823,8 +832,8 @@ describe('ingest: failures and concurrency', () => {
     expect(results.map((result) => result.statusCode)).toEqual([200, 200]);
 
     const profile = await h.db.getProfile(AUTHOR_ID, true);
-    // One open earned the daily bonus (30 points -> 90 XP), the other did not (10 points -> 30 XP).
-    expect(profile?.xp).toBe(120);
+    // One open earned the daily bonus (30 points -> 71 XP), the other did not (10 points -> 23 XP).
+    expect(profile?.xp).toBe(94);
     expect(profile?.opensCount).toBe(2);
     // Version 1 is the start of the week; each credit then adds one.
     expect(profile?.version).toBe(3);
@@ -842,7 +851,11 @@ describe('ingest: failures and concurrency', () => {
     );
     expect(profileWrites.length).toBeGreaterThan(3);
     // The week got both events' XP exactly once, whatever the interleaving.
-    expect((await h.db.getWeekItem(AUTHOR_ID, '2026-46'))?.run.weeklyXp).toBe(120);
+    // The work, which sets later targets, too: 30 + 10.
+    expect((await h.db.getWeekItem(AUTHOR_ID, '2026-46'))?.run).toMatchObject({
+      weeklyXp: 94,
+      weeklyWork: 40,
+    });
   });
 
   it('stores nothing from the payload in the logs when a delivery fails', async () => {

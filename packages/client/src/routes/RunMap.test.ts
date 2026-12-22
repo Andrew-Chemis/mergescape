@@ -33,19 +33,18 @@ describe('Run Map', () => {
     expect(textOf(screen.getByRole('heading', { name: /^Week 46/ }))).toBe('Week 46 · 5 days left');
 
     const scout = act(/Act I · Scout/);
-    expect(textOf(scout)).toContain('Mon–Tue');
-    expect(textOf(scout)).toContain('1,422,000 XP');
+    expect(textOf(scout)).toContain('290,824 XP');
     expect(textOf(scout)).toContain('cleared');
     const raid = act(/Act II · Raid/);
     expect(raid.getAttribute('aria-current')).toBe('step');
-    expect(textOf(raid)).toContain('2,370,000 XP');
-    expect(textOf(raid)).toContain('You · 67%');
+    expect(textOf(raid)).toContain('472,589 XP');
+    expect(textOf(raid)).toContain('You · 82%');
     const boss = act(/Act III · Boss/);
-    expect(textOf(boss)).toContain('3,555,000 XP');
+    expect(textOf(boss)).toContain('654,354 XP');
     expect(textOf(boss)).toContain('The Rocket Man');
 
     const progress = screen.getByRole('progressbar', { name: 'Run progress' });
-    expect(progress.getAttribute('aria-valuetext')).toBe('1,606,611 / 2,370,000 · Raid');
+    expect(progress.getAttribute('aria-valuetext')).toBe('390,175 / 472,589 · Raid');
   });
 
   it('draws a node for each kind of kill this week, oldest act first, with elites standing alone', async () => {
@@ -60,16 +59,12 @@ describe('Run Map', () => {
 
     expect(labels(/Act I · Scout/)).toEqual([
       'Scope Creep Elite',
-      'Merge Goblin ×2',
+      'Merge Goblin ×3',
       'Rebase Hydra Elite',
       'Legacy Golem',
-    ]);
-    expect(labels(/Act II · Raid/)).toEqual([
-      'Merge Goblin ×2',
       'Flaky Test Wraith',
-      'Nitpick Imp ×2',
-      '◆ You · 67%',
     ]);
+    expect(labels(/Act II · Raid/)).toEqual(['Nitpick Imp ×2', 'Merge Goblin', '◆ You · 82%']);
     // The Boss act has no kills yet, only the Mogul.
     expect(labels(/Act III · Boss/)).toEqual([]);
     const elite = within(act(/Act I · Scout/))
@@ -84,7 +79,9 @@ describe('Run Map', () => {
     expect(card.classList.contains('parch')).toBe(true);
     expect(within(card).getByText('Hardcore week.').tagName).toBe('B');
     expect(textOf(card)).toContain('Deletions count double toward size points');
-    expect(textOf(card)).toContain('It applies to events scored Fri–Sun, the Boss act.');
+    expect(textOf(card)).toContain(
+      'It applies to events scored after the Raid act clears, until the week ends.',
+    );
     expect(textOf(card)).toContain('Clear the Boss act for Renown 18, 100 gold and a shop visit.');
     expect(within(card).getByText(MOGUL_DISCLAIMER)).toBeTruthy();
   });
@@ -103,10 +100,14 @@ describe('Run Map', () => {
     const targets = screen.getByRole('region', { name: 'Targets' });
     const rows = within(targets).getAllByRole('listitem');
     expect(rows.map((row) => textOf(row))).toEqual([
-      'Scout · 60% 1,422,000 XP Pays 20 gold and opens the shop · cleared ✓',
-      'Raid · 100% 2,370,000 XP Pays 40 gold and opens the shop',
-      'Boss · 150% 3,555,000 XP Pays 100 gold and opens the shop',
+      'Scout · 40% 290,824 XP Pays 20 gold and opens the shop · cleared ✓',
+      'Raid · 65% 472,589 XP Pays 40 gold and opens the shop',
+      'Boss · 90% 654,354 XP Pays 100 gold and opens the shop',
     ]);
+    expect(textOf(targets)).toContain(
+      'Targets are 40%, 65% and 90% of the work you do in a typical week, taken from your last 8 weeks and turned into XP at your level when the week starts. New adventurers start from a flat 2,000 XP.',
+    );
+    expect(textOf(targets)).toContain("No target asks for more than twice last week's work.");
   });
 
   it('shows the next-Mogul card only when the api says the next Mogul is known', async () => {
@@ -123,7 +124,7 @@ describe('Run Map', () => {
   it('has a flat-target message instead of a map before the first run', async () => {
     await map({ variant: 'noevents' });
     const empty = screen.getByRole('region', { name: 'No run yet' });
-    expect(empty.textContent).toContain('2,000 XP');
+    expect(textOf(empty)).toContain("A new adventurer's targets are 800, 1,300, 1,800 XP.");
     expect(screen.queryByRole('region', { name: /Act III Mogul/ })).toBeNull();
   });
 

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GEAR_SLOTS,
+  ZONE_EXPONENT,
   levelFor,
   lootPackOptions,
   makePiece,
@@ -139,9 +140,9 @@ describe('?fixture=day0: right after the first kill (game-design.md section 10)'
     const entries = fixtureLogEntries(NOW, 'day0');
     expect(entries).toHaveLength(1);
     const [first] = entries;
-    expect(first).toMatchObject({ kind: 'pr_merged', monster: 'merge-goblin', level: 1, xp: 639 });
+    expect(first).toMatchObject({ kind: 'pr_merged', monster: 'merge-goblin', level: 1, xp: 501 });
     expect(Math.floor(first!.points * first!.power * first!.zone)).toBe(first!.xp);
-    expect(first!.zone).toBeCloseTo(2 ** 1.6, 9);
+    expect(first!.zone).toBeCloseTo(2 ** ZONE_EXPONENT, 9);
     expect(me.xp).toBe(first!.xp);
     expect(Date.parse(first!.at)).toBe(NOW - 6 * 60_000);
   });
@@ -168,9 +169,9 @@ describe('?fixture=day0: right after the first kill (game-design.md section 10)'
     expect(me.renown).toBe(0);
   });
 
-  it('has a Scout act with the flat 2,000 XP target and Feat bars at the start', () => {
-    expect(me.week).toMatchObject({ act: 'scout', weeklyXp: 639, shop: null });
-    expect(me.week!.targets.scout).toBe(2_000);
+  it('has a Scout act with its target from the flat 2,000 XP base and Feat bars at the start', () => {
+    expect(me.week).toMatchObject({ act: 'scout', weeklyXp: 501, shop: null });
+    expect(me.week!.targets.scout).toBe(800);
     const feats = fixtureFeats(NOW, 'day0');
     expect(feats.every((feat) => !feat.unlocked)).toBe(true);
     expect(feats.some((feat) => feat.progress > 0)).toBe(true);
@@ -200,7 +201,7 @@ describe('the fixture api runs the real rules over the profile', () => {
     const api = make();
     const expedition = await api.expedition();
     expect(expedition.status).toBe('returned');
-    expect(expedition.regions.filter((region) => region.unlocked)).toHaveLength(4);
+    expect(expedition.regions.filter((region) => region.unlocked)).toHaveLength(5);
     expect(expedition.choices.map((choice) => choice.affordable)).toEqual([
       true,
       true,

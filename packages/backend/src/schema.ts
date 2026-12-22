@@ -53,9 +53,10 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     'mogul_bag',
     'mogul_benched',
     'mogul_board_week',
-    // The week the profile has been rolled into, and the closed weeks' XP the next targets come from.
+    // The week the profile has been rolled into, and the closed weeks' work (XP before Zone) the next
+    // targets come from.
     'run_week',
-    'history',
+    'work_history',
     // Bestiary: kill counts and first-seen instants per monster id.
     'kills',
     'first_seen',
@@ -177,6 +178,7 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     'act',
     'cleared_acts',
     'weekly_xp',
+    'weekly_work',
     'targets',
     'mogul',
     'hand',

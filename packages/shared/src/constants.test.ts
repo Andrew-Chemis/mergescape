@@ -29,7 +29,6 @@ import {
   SUPPLY_KINDS,
   ACT_IDS,
   ACT_TARGET_FRACTION,
-  ACT_WINDOW_UTC_DAYS,
   BIOMES,
   CAPS,
   CHARM_POWER_BY_RARITY,
@@ -82,8 +81,8 @@ describe('constants match the spec tables', () => {
   });
 
   it('Zone exponents and the Power cap', () => {
-    expect(ZONE_EXPONENT).toBe(1.6);
-    expect(OVERCLOCK_ZONE_EXPONENT).toBe(1.65);
+    expect(ZONE_EXPONENT).toBe(1.25);
+    expect(OVERCLOCK_ZONE_EXPONENT).toBe(1.3);
     expect(POWER_CAP).toBe(9);
   });
 
@@ -122,14 +121,9 @@ describe('constants match the spec tables', () => {
 
   it('acts, gold and interest (design.md 6.1, 6.5)', () => {
     expect(ACT_IDS).toEqual(['scout', 'raid', 'boss']);
-    expect(ACT_TARGET_FRACTION).toEqual({ scout: 0.6, raid: 1, boss: 1.5 });
+    expect(ACT_TARGET_FRACTION).toEqual({ scout: 0.4, raid: 0.65, boss: 0.9 });
     expect(ACT_CLEAR_GOLD).toEqual({ scout: 20, raid: 40, boss: 100 });
     expect(INTEREST).toEqual({ heldPerGold: 25, cap: 10, capWithDeepPockets: 20 });
-  });
-
-  it('act windows cover all seven UTC weekdays exactly once', () => {
-    const days = ACT_IDS.flatMap((act) => [...ACT_WINDOW_UTC_DAYS[act]]).sort();
-    expect(days).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 
   it('biomes and gear tiers', () => {
@@ -149,6 +143,7 @@ describe('constants match the spec tables', () => {
       hotPotatoPower: 1.5,
       hotPotatoMaxLoc: 200,
       hotPotatoWindowHours: 2,
+      hotPotatoInlineComments: 1,
       greyBeardPower: 1,
       greyBeardMerges: 50,
       jestersRiposteMultiplier: 4,
@@ -234,10 +229,10 @@ describe('constants of the depth layers (game-design.md 6.1, 6.2, 7.1)', () => {
     expect(GEAR_TIERS.map((tier) => GEAR_TIER_RULES[tier])).toEqual([
       { power: 0.05, unlockLevel: 1, unlockRenown: null },
       { power: 0.1, unlockLevel: 10, unlockRenown: null },
-      { power: 0.15, unlockLevel: 30, unlockRenown: 16 },
+      { power: 0.15, unlockLevel: 30, unlockRenown: 9 },
       { power: 0.2, unlockLevel: 50, unlockRenown: null },
       { power: 0.3, unlockLevel: 70, unlockRenown: null },
-      { power: 0.4, unlockLevel: 90, unlockRenown: 64 },
+      { power: 0.4, unlockLevel: 90, unlockRenown: 38 },
     ]);
     // Five Dragon pieces plus the set bonus make the +2.25 gear budget.
     expect(5 * GEAR_TIER_RULES.dragon.power + GEAR_SET_BONUS).toBeCloseTo(2.25, 10);

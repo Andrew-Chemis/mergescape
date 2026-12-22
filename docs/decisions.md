@@ -41,6 +41,23 @@ Revisit if the stack grows (guild raids in v2 add queues and more functions): CD
 - **A player can hide the public badge.** `badge_public` lives on the profile (absent means public), is projected on GSI1 so the badge reads it in the same single query, and a hidden badge is the very SVG an unknown login gets, so the badge cannot be used to tell whether an account exists. It is set with `POST /settings` through the existing depth-mutation path, so it has the same week lock and replay protection as the other writes. DynamoDB cannot change a deployed index's projection in place, so an account that already has the table needs the index dropped and re-created in two deploys; the new CDK stack is meant for a fresh account.
 - **Onboarding was measured, not changed.** Fixture weeks run through the real rules show a modest first week clears the Scout and the Raid and reaches the Boss act (and clears it in 5 of 6 Mogul draws), and the Boss falls by week 2 for every draw. No constant moved. Game-design.md sections 2 and 10 disagree about whether the first Renown is in week 1 or week 2; the numbers and the options are in docs/content-inventory.md for the owner to settle.
 
+## Gameplay loop pass (2026-12-22)
+
+Six rule changes, made before anyone has played, so there is no data to migrate:
+
+- Act targets follow past work (XP before Zone) instead of past XP, at 40%, 65% and 90% of the base.
+- A Boss-act Mogul's modifier is on for the whole Boss fight, from the moment the Raid clears, instead of on fixed weekdays.
+- The Zone exponent is 1.25 (1.30 with Overclock), down from 1.6 (1.65).
+- The Tidy Pledge counts self-merged PRs.
+- Regions open at Renown 0, 2, 5, 9, 14, 20, 28 and 38.
+- Oracle only reveals next week's Boss, a new character's first Mogul is never The Founder, and the first Boss may fall in week 1.
+
+Two fixes in the same change bring the code back to game-design.md: a new character's first scored event now grants the free Common Charm (sections 2 and 10), and a missed week pauses the weekly streak instead of resetting it (pillar 4).
+
+Why the rules changed: the Boss went from being beaten in about 90% of early weeks to about 24 to 38% of later ones; four Moguls' twists usually came after the win; levels came about four times too fast; and solo players could finish no starter Pledge.
+
+The Zone exponent should not change once people have levels.
+
 ## Other choices made in task 1
 
 - **TypeScript 5.9, not 7.** `tasks.md` specifies TypeScript 5.x. `typescript-eslint` also only supports TypeScript below 6.1. Revisit when that range widens.

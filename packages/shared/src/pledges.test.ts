@@ -406,9 +406,16 @@ describe('Tidy: merge 3 PRs each under 150 lines, +200 points on the 3rd', () =>
     expect(third.player.pledges.completed).toEqual(['tidy']);
   });
 
-  it('counts only merges that score at full value, like Strike', () => {
+  it('counts solo merges, but only into the default branch', () => {
     const player = playing(AUTHOR_ID, 'tidy');
-    expect(merge(player, 10, []).player.pledges.progress).toEqual({});
+    expect(merge(player, 10, []).player.pledges.progress).toEqual({ tidy: 1 });
+    // A bot-merged PR with no human review is solo too, and counts just the same.
+    const queued = mergedFacts({ stats: lines(10), mergedBy: { id: 77, isBot: true } });
+    expect(step(player, mergedEvent(queued), prStateFor(queued)).player.pledges.progress).toEqual({
+      tidy: 1,
+    });
+    // 150 lines is not under 150, solo or not.
+    expect(merge(player, 150, []).player.pledges.progress).toEqual({});
     const offBranch = mergedFacts({ stats: lines(10), baseRefIsDefault: false });
     const stacked = step(
       player,
@@ -417,6 +424,37 @@ describe('Tidy: merge 3 PRs each under 150 lines, +200 points on the 3rd', () =>
     );
     expect(stacked.player.pledges.progress).toEqual({});
     expect(merge(player, 10).player.pledges.progress).toEqual({ tidy: 1 });
+  });
+
+  it('completes on three solo merges, with the bonus halved because the last one is solo', () => {
+    let player = playing(AUTHOR_ID, 'tidy');
+    player = merge(player, 40, []).player;
+    player = merge(player, 40, []).player;
+    const third = merge(player, 40, []);
+    expect(third.result.breakdown).toContainEqual({
+      label: 'Pledge: Tidy (solo kill x0.5)',
+      value: 100,
+      kind: 'points',
+    });
+    expect(third.player.pledges.completed).toEqual(['tidy']);
+  });
+
+  it('pays in full when a reviewed merge completes it after solo ones', () => {
+    let player = playing(AUTHOR_ID, 'tidy');
+    player = merge(player, 40, []).player;
+    player = merge(player, 40, []).player;
+    expect(merge(player, 40).result.breakdown).toContainEqual({
+      label: 'Pledge: Tidy',
+      value: 200,
+      kind: 'points',
+    });
+  });
+
+  it('says so plainly', () => {
+    const { description } = pledgeDefinition('tidy')!;
+    expect(description).toContain('into the default branch');
+    expect(description).toContain('Solo merges count');
+    expect(description).not.toContain('score in full');
   });
 
   it('does not count a merge whose size the app never saw: unknown is not "under 150 lines"', () => {
