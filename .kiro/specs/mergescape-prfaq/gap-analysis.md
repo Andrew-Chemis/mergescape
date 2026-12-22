@@ -20,15 +20,15 @@ does not exist yet.
 
 | Tier | Good | Weak | Missing | Total |
 | --- | --- | --- | --- | --- |
-| Launch-critical | 20 | 22 | 6 | 48 |
+| Launch-critical | 19 | 23 | 6 | 48 |
 | Launch | 7 | 7 | 2 | 16 |
 | Post-launch | 1 | 1 | 2 | 4 |
-| Total | 28 | 30 | 10 | 68 |
+| Total | 27 | 31 | 10 | 68 |
 
-The game itself is mostly built: scoring, the weekly run, expeditions, Feats and
-the shop all grade Good. The gaps are around it: connecting to GitHub, telling the
-player what is happening, telling the operator when it breaks, and legal and
-privacy pages a stranger could rely on.
+The game itself is mostly built: the weekly run, expeditions, Feats and the shop all
+grade Good, and scoring has one fix waiting to merge. The gaps are around it:
+connecting to GitHub, telling the player what is happening, telling the operator when
+it breaks, and legal and privacy pages a stranger could rely on.
 
 ## Harmful: wrong for players today
 
@@ -67,40 +67,61 @@ Rejection risk comes first, then broken promises, then effort.
 | --- | --- | --- | --- | --- | --- |
 | 1 | F-02, F-45, F-03 | Register the GitHub App | Weak | S | Nobody can sign in or play until A does this |
 | 2 | F-61 | Prove it with a real merge and review | Missing | M | Every Good verdict on scoring is untested on the live site |
-| 3 | F-41, F-40, F-48 | True deletion, download and privacy wording | Weak | M | Legal exposure from the first stranger who signs in |
-| 4 | F-58 | Alerts when it breaks | Missing | M | A would learn of a failure by noticing nothing happened |
-| 5 | F-57 | Recover missed events | Missing | M | An outage loses work for good, and the release says it doesn't |
-| 6 | F-42 | Correct connection status, and refresh without signing in again | Weak | M | A player with a working setup is told it is broken |
-| 7 | F-06 | Free Charm on the first event | Weak | S | Promised by the release and the game design, never built |
-| 8 | F-19, F-15, F-21 | Streak, rubber stamps, targets after a week off | Weak | S | Rules that contradict the game's own principles |
-| 9 | F-37 | Badge ready to paste | Missing | S | The badge works and players can't find it |
-| 10 | F-54, F-55 | Help page and private contact | Missing, Weak | M | The only contact is an unlinked public issue |
-| 11 | F-50 | Page for an administrator | Missing | M | Company repositories need an administrator to agree |
-| 12 | F-56 | Notice when the game is unreachable during play | Weak | S | Players see old data with no warning |
-| 13 | F-14 | Pay for reviewing | Weak | M | An approval pays about a fifth of an approved merge |
-| 14 | F-10 | Fights appear within seconds | Weak | S | It can take about 35 seconds |
-| 15 | F-04, F-52, F-62, F-65 | Install prompt placement, badge default, phone check, source link | Weak | S | Small, each touching a promise |
-| 16 | F-24, F-30 | Boss rules on time, gear drawn on the character | Weak | S, M | The first is in the approved gameplay changes. The second can be reworded |
+| 3 | F-09 | Score every event in a burst | Weak | S | One review with 10 inline comments can lose some of its score. Merge the scan's fix |
+| 4 | F-41, F-40, F-48 | True deletion, download and privacy wording | Weak | M | Legal exposure from the first stranger who signs in |
+| 5 | F-58 | Alerts when it breaks | Missing | M | A would learn of a failure by noticing nothing happened |
+| 6 | F-57 | Recover missed events | Missing | M | An outage loses work for good, and the release says it doesn't |
+| 7 | F-42 | Correct connection status, and refresh without signing in again | Weak | M | A player with a working setup is told it is broken |
+| 8 | F-06 | Free Charm on the first event | Weak | S | Promised by the release and the game design, never built |
+| 9 | F-19, F-15, F-21 | Streak, rubber stamps, targets after a week off | Weak | S | Rules that contradict the game's own principles |
+| 10 | F-37 | Badge ready to paste | Missing | S | The badge works and players can't find it |
+| 11 | F-54, F-55 | Help page and private contact | Missing, Weak | M | The only contact is an unlinked public issue |
+| 12 | F-50 | Page for an administrator | Missing | M | Company repositories need an administrator to agree |
+| 13 | F-56 | Notice when the game is unreachable during play | Weak | S | Players see old data with no warning |
+| 14 | F-14 | Pay for reviewing | Weak | M | An approval pays about a fifth of an approved merge |
+| 15 | F-10 | Fights appear within seconds | Weak | S | It can take about 35 seconds |
+| 16 | F-04, F-52, F-62, F-65 | Install prompt placement, badge default, phone check, source link | Weak | S | Small, each touching a promise |
+| 17 | F-24, F-30 | Boss rules on time, gear drawn on the character | Weak | S, M | The first is in the approved gameplay changes. The second can be reworded |
 
-Good and launch-critical: F-01, F-09, F-11, F-12, F-13, F-17, F-18, F-20, F-22, F-23, F-26, F-27, F-28, F-31, F-36, F-38, F-43, F-46, F-47, F-51.
+Good and launch-critical: F-01, F-11, F-12, F-13, F-17, F-18, F-20, F-22, F-23, F-26, F-27, F-28, F-31, F-36, F-38, F-43, F-46, F-47, F-51.
 
 ## What to work on next
 
-**Wave 1: A can play, and it is safe to leave running.** Ranks 1, 2 and 4 to 8, plus
+**Wave 1: A can play, and it is safe to leave running.** Ranks 1 to 3 and 5 to 9, plus
 backups (F-60, S). Rank 1 comes first and needs A. Point-in-time recovery costs a
 few cents a month at this size (estimate).
 
-**Wave 2: a stranger can use it.** Ranks 3 and 9 to 12, the source link and badge
-default from 15, the Terms placeholder (F-49), private security reports (F-53),
+**Wave 2: a stranger can use it.** Ranks 4 and 10 to 13, the source link and badge
+default from 16, the Terms placeholder (F-49), private security reports (F-53),
 the waiting-for-approval state (F-08), and the landing page saying it is free
 (F-07). Do this wave before sharing the address with anyone.
 
-**Wave 3: it plays better.** Ranks 13 and 14, the rest of 15, reasons for zero scores
+**Wave 3: it plays better.** Ranks 14 and 15, the rest of 16, reasons for zero scores
 (F-16), a summary of last week (F-25), an equip prompt in the Forge (F-29), the
 watching message (F-05), and more visible differences between characters (F-34).
 
 **After launch.** New content (F-35), import (F-67), and a balance review once there
 is real play (F-68).
+
+### From the codebase scan
+
+The scan of 2026-12-22 ran the code, which this grading did not. Its findings are
+reported here as it gave them.
+
+| Finding | State |
+| --- | --- |
+| Webhooks arriving together fail on the profile lock: 4 of 10 lost, 22 of 30 (F-09) | Fixed, not merged |
+| The inline comment and Ink limits leak in those bursts (F-15) | Fixed, not merged |
+| The free Raid pack offers an upgraded Pledge in 367 of 1,000 seeds (F-23) | Fixed, not merged |
+| `ingest` is capped at 10 at a time, so a larger burst is expected to be throttled and lost (F-57, F-59) | Open, untested on AWS |
+| If a review is handled before its inline comments, Charms and Pledges that count comments miss them (F-15) | Open, GitHub's order unconfirmed |
+| Two reviews by one person handled at the same instant can both pass the limit (F-15) | Open, unlikely |
+| The table's 5 write units under retries (F-59) | Open, untested |
+
+The cap of 10 is already live: today's deploy ran with it on and found nothing to
+change. AWS only accepts a cap that leaves 100 unreserved, so the account's quota is
+probably well above 10. Raising the cap, as the scan suggests, and resending failed deliveries (rank 6) both
+address the fourth finding. Do the resend first, because it also covers outages.
 
 ### Cheaper to change the release than the code
 
@@ -149,7 +170,7 @@ is real play (F-68).
 | F-06 | First-event sequence | Launch-critical | Weak | S | The first kill and first expedition work (`ingest.ts:589`). The free Charm is not granted anywhere |
 | F-07 | Signed-out landing page | Launch | Weak | S | The landing page never says the game is free or open source (`Landing.svelte`) |
 | F-08 | Waiting-for-approval state | Launch | Missing | M | No waiting-for-approval state. Approval links the administrator, not the player who asked (`ingest.ts:751`) |
-| F-09 | Scoring of merges and reviews | Launch-critical | Good |  |  |
+| F-09 | Scoring of merges and reviews | Launch-critical | Weak | S | Scoring works, but events arriving together fail on a lock and are lost: 4 of 10 in the scan's simulation. A fix is written, not merged |
 | F-10 | Live update on the open page | Launch-critical | Weak | S | The page checks every 30 seconds (`session.svelte.ts:96`), so a fight can take about 35 seconds to appear |
 | F-11 | Catch-up on return | Launch-critical | Good |  |  |
 | F-12 | Full sum for every XP number | Launch-critical | Good |  |  |
@@ -197,9 +218,9 @@ is real play (F-68).
 | F-54 | Help page | Launch-critical | Missing | M | No help route in `router.ts` |
 | F-55 | A way to reach a person | Launch-critical | Weak | S | The only contact is a public issue or the maintainer's profile, with no link to either |
 | F-56 | Notice when the game is unreachable | Launch-critical | Weak | S | A failed first load is explained. Failures during play are silent (`session.svelte.ts`, `#quiet`) |
-| F-57 | Recovery of missed events | Launch-critical | Missing | M | GitHub does not resend failed deliveries, and no code asks it to |
+| F-57 | Recovery of missed events | Launch-critical | Missing | M | GitHub does not resend failed deliveries, and no code asks it to. The scan's lost bursts make this matter in ordinary use |
 | F-58 | Failure alerts for the operator | Launch-critical | Missing | M | No alarm on errors, throttling or a failed Monday rollover. Only budget emails exist (`mergescape-stack.ts:304`) |
-| F-59 | Cost limits and cost alerts | Launch | Good |  | The concurrency cap has been on since today's deploy. PR 15 makes it the default |
+| F-59 | Cost limits and cost alerts | Launch | Good |  | The concurrency cap is on in the live stack, which may itself drop bursts (see the scan table). PR 15 makes it the default |
 | F-60 | Backup and restore | Launch | Missing | S | No backup or point-in-time recovery (`mergescape-stack.ts:79`) |
 | F-61 | Launch check with real events | Launch-critical | Missing | M | No end-to-end or post-deploy test, and no real event has been scored yet |
 | F-62 | Current desktop and phone browsers | Launch-critical | Weak | S | Built for phone width, never checked in a real phone-sized browser |
