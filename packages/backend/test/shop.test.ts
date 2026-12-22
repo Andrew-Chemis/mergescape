@@ -31,7 +31,8 @@ async function openShop(gold = 500): Promise<Game> {
   await g.signIn(REVIEWER_ID);
   await playLife(g, 17);
   await playLife(g, 31);
-  await setProfile(g, { gold });
+  // Without the onboarding Charm: these tests are about what the shop sells.
+  await setProfile(g, { gold, charms: [] });
   return g;
 }
 
@@ -190,7 +191,7 @@ describe('POST /shop/buy', () => {
       body: { error: 'sold_out' },
     });
 
-    // The next scored event uses 1.65; the rows already in the log keep the 1.6 they were scored at.
+    // The next scored event uses 1.30; the rows already in the log keep the 1.25 they were scored at.
     const level = (await me(g)).xp;
     await g.deliver(
       fixtureDelivery('pull_request.opened', (payload) => {
@@ -201,9 +202,9 @@ describe('POST /shop/buy', () => {
     const rows = (
       (await g.get('/log')).body as { entries: { kind: string; zone: number; level: number }[] }
     ).entries;
-    expect(rows[0]?.zone).toBeCloseTo(zoneFor(rows[0]?.level ?? 1, 1.65), 10);
+    expect(rows[0]?.zone).toBeCloseTo(zoneFor(rows[0]?.level ?? 1, 1.3), 10);
     const older = (before.body as { entries: { zone: number; level: number }[] }).entries;
-    expect(older[0]?.zone).toBeCloseTo(zoneFor(older[0]?.level ?? 1, 1.6), 10);
+    expect(older[0]?.zone).toBeCloseTo(zoneFor(older[0]?.level ?? 1, 1.25), 10);
     expect(level).toBeGreaterThan(0);
   });
 

@@ -19,10 +19,10 @@ export const SAMPLE_KILL: SampleRow = {
   skill: 'smithing',
   points: 240,
   power: 2.75,
-  zone: 395.54770098542724,
+  zone: 106.92065559091688,
   level: 41,
-  xp: 261061,
-  skillXp: { smithing: 261061, vigilance: 0, oratory: 0, endurance: 0 },
+  xp: 70567,
+  skillXp: { smithing: 70567, vigilance: 0, oratory: 0, endurance: 0 },
   supplies: { ore: 3, timber: 1, lore: 0, ink: 0, provisions: 2, flux: 0 },
   breakdown: [
     { label: 'PR merged', value: 90, kind: 'points' },
@@ -32,9 +32,9 @@ export const SAMPLE_KILL: SampleRow = {
     { label: 'Rubber Duck', value: 0.25, kind: 'power' },
     { label: 'Small Hands', value: 0.5, kind: 'power' },
     { label: 'Hot Potato', value: 1, kind: 'power' },
-    { label: 'Zone (level 41)', value: 395.54770098542724, kind: 'zone' },
-    { label: 'XP', value: 261061, kind: 'xp' },
-    { label: 'Smithing XP', value: 261061, kind: 'xp' },
+    { label: 'Zone (level 41)', value: 106.92065559091688, kind: 'zone' },
+    { label: 'XP', value: 70567, kind: 'xp' },
+    { label: 'Smithing XP', value: 70567, kind: 'xp' },
   ],
 };
 

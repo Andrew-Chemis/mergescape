@@ -305,7 +305,7 @@ export function uniquePiece(definition: UniqueDefinition, id: string): GearPiece
 
 /**
  * True when the player can wear a tier: they have reached its level, or the region that gives it (Silver
- * from Silverhall at Renown 16, Dragon from The Garbage Collector at Renown 64).
+ * from Silverhall at Renown 9, Dragon from The Garbage Collector at Renown 38).
  */
 export function tierUnlocked(player: Pick<PlayerState, 'xp' | 'renown'>, tier: GearTier): boolean {
   const rules = GEAR_TIER_RULES[tier];

@@ -3,10 +3,10 @@
  * left, and the kills of this week grouped into map nodes. Pure functions over the Combat Log rows the
  * session already holds.
  *
- * A kill belongs to the act whose calendar window it fell in (Scout Mon-Tue, Wed-Thu Raid, Boss Fri-Sun),
- * which is also the window the scorer uses to send the week's Mogul against a Boss-window merge.
+ * A kill belongs to the act the run was on when it was scored. Rows do not store the act, so it is worked
+ * out again from the rows themselves and the run's targets, by the same rule that clears an act.
  */
-import { actWindow, DAY_MS, isMogulId, WEEK_MS, weekKeyStartMs } from '@mergescape/shared';
+import { ACT_IDS, DAY_MS, isMogulId, WEEK_MS, weekKeyStartMs } from '@mergescape/shared';
 import type { ActId, MogulId, MonsterId } from '@mergescape/shared';
 import type { LogEntry } from './types';
 
@@ -21,13 +21,6 @@ export const ELITES: ReadonlySet<MonsterId> = new Set<MonsterId>([
 export function isElite(id: MonsterId): boolean {
   return ELITES.has(id);
 }
-
-/** `Mon-Tue`, `Wed-Thu`, `Fri-Sun`, as on the mock's map. */
-export const ACT_DAYS: Readonly<Record<ActId, string>> = {
-  scout: 'Mon–Tue',
-  raid: 'Wed–Thu',
-  boss: 'Fri–Sun',
-};
 
 /** The ISO week number, for "Week 46". */
 export function weekNumber(weekKey: string): number | null {
@@ -56,7 +49,7 @@ export interface MapNode {
 
 export interface WeekKills {
   nodes: Record<ActId, MapNode[]>;
-  /** Kills this week of the week's Mogul (Boss-window merges send the Mogul as the monster). */
+  /** Kills this week of the week's Mogul (merges in the Boss act send the Mogul as the monster). */
   mogulKills: number;
   /** Scored kills this week that the map counted. */
   total: number;
@@ -66,11 +59,17 @@ export interface WeekKills {
  * Group this week's Combat Log rows into map nodes: oldest first, one node per monster per act, and one
  * per elite. Rows with no monster (the weekly streak) and rows outside the week are left out; the Mogul's
  * own kills are counted, not drawn, because the Boss node stands for them.
+ *
+ * The act is the one current when the row was scored: walking the week oldest first, a row belongs to the
+ * current act, then its XP is added and the act advances by at most one if the total has reached its
+ * target (`clearAct`). The weekly streak's XP does not count towards a week. Rows after the Boss is beaten
+ * stay in the Boss act. `entries` must hold every row of the week for this to be exact.
  */
 export function weekKills(
   entries: readonly LogEntry[],
   weekKey: string,
   mogul: MogulId | null,
+  targets: Readonly<Record<ActId, number>>,
 ): WeekKills {
   const nodes: Record<ActId, MapNode[]> = { scout: [], raid: [], boss: [] };
   const start = weekKeyStartMs(weekKey);
@@ -83,12 +82,22 @@ export function weekKills(
   const inWeek = entries
     .filter((entry) => {
       const at = Date.parse(entry.at);
-      return entry.monster !== null && at >= start && at < end;
+      return entry.kind !== 'weekly_streak' && at >= start && at < end;
     })
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
+  let actIndex = 0;
+  let weeklyXp = 0;
   for (const entry of inWeek) {
-    const monster = entry.monster as MonsterId;
+    const act = ACT_IDS[actIndex] as ActId;
+    weeklyXp += entry.xp;
+    if (actIndex < ACT_IDS.length - 1 && weeklyXp >= targets[act]) {
+      actIndex += 1;
+    }
+    const monster = entry.monster;
+    if (monster === null) {
+      continue;
+    }
     total += 1;
     if (isMogulId(monster)) {
       if (monster === mogul) {
@@ -96,7 +105,6 @@ export function weekKills(
       }
       continue;
     }
-    const act = actWindow(Date.parse(entry.at));
     const elite = isElite(monster);
     const key = elite ? `${act}:${monster}:${entry.id}` : `${act}:${monster}`;
     const existing = elite ? undefined : nodes[act].find((node) => node.key === key);

@@ -256,7 +256,7 @@ export const CHARMS: readonly CharmDefinition[] = [
     id: 'oracle',
     name: 'Oracle',
     rarity: 'legendary',
-    description: 'The Boss modifier is revealed a week early and you may ban one.',
+    description: "Next week's Boss is revealed a week early.",
     basePower: 0,
     conditionalPower: 0,
     conditionLabel: '',

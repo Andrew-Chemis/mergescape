@@ -28,10 +28,10 @@ Sign-in (`GET /auth/login`, `GET /auth/callback`) is browser navigation, not API
 ```ts
 interface WeekSummary {
   weekKey: string; // ISO week, e.g. "2026-W46"
-  act: ActId | null; // current act, null when the run is finished
+  act: ActId | null; // current act, null when the run is finished; a Boss-act modifier is on when 'boss' or null
   clearedActs: ActId[];
   weeklyXp: number;
-  targets: Record<ActId, number>;
+  targets: Record<ActId, number>; // XP, fixed at run start from past weekly work (design.md section 6.1)
   mogul: MogulId; // this week's Boss, always revealed
   nextMogul: MogulId | null; // only when Oracle / Scout's Eye allows, else null
   hand: Pledge[]; // drawn Monday
@@ -89,6 +89,7 @@ Served from `MeResponse.kills` and `firstSeen`; no extra route.
 ## Client behaviour notes
 
 - After any mutation, replace local `me` and `week` with the response; do not refetch.
+- The Run Map puts each kill in the act that was current when it was scored, with no stored field: it walks the week's log rows oldest first, adding up XP; a row belongs to the current act, and the act then advances by at most one if the total has reached that act's target. Rows after the Boss is beaten stay in the Boss lane.
 - Shop and pledge errors (409) are shown inline next to the control, never as a modal.
 - Fixture mode (`?fixture=1`) must include a `week` with an open shop so the Shop screen renders offline.
 - Sign-in hand-off: `GET /auth/callback` (and `/auth/login` when it cannot start) redirects to the client with the outcome in the URL fragment, never the query. `#token=<jwt>` on success; otherwise `#error=<code>` with one of `access_denied`, `invalid_state`, `invalid_request`, `github_unavailable`, `auth_failed`, `server_error`. The client stores the token or reads the code, removes the whole fragment before the router sees it, and shows a short notice on the landing page for a code (and for a token the browser would not store). An unknown code gets a generic notice.

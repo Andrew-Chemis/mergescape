@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { D2_XP } from './d2table';
-import { actWindow, utcDay } from './calendar';
+import { utcDay } from './calendar';
 import { score, sizePoints, streakPoints, zoneFor } from './score';
 import { sizeTier } from './supplies';
 import { applyScoreResult, createPlayerState, createPRState } from './state';
@@ -12,6 +12,7 @@ import {
   closedEvent,
   facts,
   human,
+  inAct,
   inlineEvent,
   mergedEvent,
   mergedFacts,
@@ -36,7 +37,7 @@ import type {
   ScoreResult,
 } from './types';
 
-const ZONE_L1 = Math.pow(2, 1.6);
+const ZONE_L1 = Math.pow(2, 1.25);
 
 function run(event: GameEvent, player: PlayerState, pr?: PRState, now: number = NOW): ScoreResult {
   const state = pr ?? ('pr' in event ? createPRState(event.pr) : prStateFor(facts()));
@@ -66,13 +67,6 @@ describe('helpers', () => {
     expect(utcDay(Date.UTC(2026, 10, 10, 0, 0, 0))).toBe('2026-11-10');
   });
 
-  it('actWindow maps UTC weekdays to Scout, Raid and Boss', () => {
-    const day = (d: number) => Date.UTC(2026, 10, d, 12);
-    expect([9, 10].map((d) => actWindow(day(d)))).toEqual(['scout', 'scout']); // Mon, Tue
-    expect([11, 12].map((d) => actWindow(day(d)))).toEqual(['raid', 'raid']); // Wed, Thu
-    expect([13, 14, 15].map((d) => actWindow(day(d)))).toEqual(['boss', 'boss', 'boss']); // Fri-Sun
-  });
-
   it('sizePoints follows round(40 * log2(1 + lines / 50)) capped at 120 (design.md 4.2)', () => {
     expect(sizePoints(0)).toBe(0);
     expect(sizePoints(50)).toBe(40);
@@ -88,9 +82,9 @@ describe('helpers', () => {
   });
 
   it('zoneFor is (level + 1) ^ exponent', () => {
-    expect(zoneFor(1, 1.6)).toBeCloseTo(3.0314331330207964, 12);
-    expect(zoneFor(99, 1.6)).toBeCloseTo(Math.pow(100, 1.6), 9);
-    expect(zoneFor(23, 1.65)).toBeCloseTo(Math.pow(24, 1.65), 9);
+    expect(zoneFor(1, 1.25)).toBeCloseTo(2.378414230005442, 12);
+    expect(zoneFor(99, 1.25)).toBeCloseTo(Math.pow(100, 1.25), 9);
+    expect(zoneFor(23, 1.3)).toBeCloseTo(Math.pow(24, 1.3), 9);
   });
 
   it('streakPoints is 50 per week, capped at 10 weeks', () => {
@@ -622,11 +616,11 @@ describe('Daily first event (+20, Endurance, once per UTC day)', () => {
     const result = run(reviewEvent('APPROVED'), player);
     const sum = Object.values(result.skillXp).reduce((a, b) => a + b, 0);
     expect(sum).toBe(result.xp);
-    expect(result.skillXp.endurance).toBe(Math.floor(20 * 3.5 * Math.pow(24, 1.6)));
+    expect(result.skillXp.endurance).toBe(Math.floor(20 * 3.5 * Math.pow(24, 1.25)));
   });
 });
 
-describe('Weekly streak (50 x consecutive weeks, cap 10, Endurance)', () => {
+describe('Weekly streak (50 x active weeks, cap 10, Endurance)', () => {
   const streakEvent = (qualified: boolean, actor = human(AUTHOR_ID)): GameEvent => ({
     kind: 'weekly_streak',
     actor,
@@ -658,11 +652,22 @@ describe('Weekly streak (50 x consecutive weeks, cap 10, Endurance)', () => {
     expect(result.counterUpdates.player.dailyFirstDay).toBeUndefined();
   });
 
-  it('a week without enough activity resets the streak and scores nothing', () => {
+  it('a week without enough activity pauses the streak and scores nothing', () => {
     const result = run(streakEvent(false), withStreak(7), prStateFor(facts()));
     expect(result.skip).toBe('not_scoring');
     expect(result.xp).toBe(0);
-    expect(result.counterUpdates.player).toEqual({ streakWeeks: 0 });
+    expect(result.counterUpdates.player).toEqual({});
+  });
+
+  it('continues from the paused count at the next active week', () => {
+    const paused = applyScoreResult(
+      withStreak(7),
+      prStateFor(facts()),
+      run(streakEvent(false), withStreak(7), prStateFor(facts())),
+    ).player;
+    const result = run(streakEvent(true), paused, prStateFor(facts()));
+    expect(result.points).toBe(400);
+    expect(result.counterUpdates.player).toEqual({ streakWeeks: 8 });
   });
 
   it('ignores a bot', () => {
@@ -726,22 +731,22 @@ describe('Zone, Power and XP', () => {
     expect(level1.zone).toBeCloseTo(ZONE_L1, 12);
     const level2 = run(openedEvent(), settledPlayer(AUTHOR_ID, { xp: 500 }));
     expect(level2.level).toBe(2);
-    expect(level2.zone).toBeCloseTo(Math.pow(3, 1.6), 12);
+    expect(level2.zone).toBeCloseTo(Math.pow(3, 1.25), 12);
     expect(run(openedEvent(), settledPlayer(AUTHOR_ID, { xp: 499 })).level).toBe(1);
   });
 
-  it('uses the Zone exponent stored on the player (Overclock 1.65)', () => {
-    const player = playerAtLevel(23, AUTHOR_ID, { zoneExponent: 1.65 });
+  it('uses the Zone exponent stored on the player (Overclock 1.30)', () => {
+    const player = playerAtLevel(23, AUTHOR_ID, { zoneExponent: 1.3 });
     const result = run(openedEvent(), player);
-    expect(result.zone).toBeCloseTo(Math.pow(24, 1.65), 9);
-    expect(result.xp).toBe(Math.floor(10 * Math.pow(24, 1.65)));
+    expect(result.zone).toBeCloseTo(Math.pow(24, 1.3), 9);
+    expect(result.xp).toBe(Math.floor(10 * Math.pow(24, 1.3)));
   });
 
   it('keeps the level at 99 for Zone while XP accumulates', () => {
     const player = settledPlayer(AUTHOR_ID, { xp: D2_XP[99]! + 1_000_000 });
     const result = run(openedEvent(), player);
     expect(result.level).toBe(99);
-    expect(result.zone).toBeCloseTo(Math.pow(100, 1.6), 9);
+    expect(result.zone).toBeCloseTo(Math.pow(100, 1.25), 9);
   });
 
   it('multiplies by Power from the player hooks, capped at 9', () => {
@@ -757,8 +762,8 @@ describe('Zone, Power and XP', () => {
 
   it('floors XP', () => {
     const result = run(openedEvent(), settledPlayer());
-    expect(10 * ZONE_L1).toBeGreaterThan(30);
-    expect(result.xp).toBe(30);
+    expect(10 * ZONE_L1).toBeGreaterThan(23);
+    expect(result.xp).toBe(23);
   });
 });
 
@@ -851,32 +856,43 @@ describe('monster choice (design.md 7.1)', () => {
     expect(monsterOf(mergedFacts({ mergedAt: null }))).toBe('merge-goblin');
   });
 
-  it('The Silent Monolith is a merge with no review of any kind in the Raid window', () => {
-    expect(monsterOf(mergedFacts(), withReviews([]), settledPlayer(), RAID_NOW)).toBe(
-      'silent-monolith',
-    );
-    expect(monsterOf(mergedFacts(), withReviews([]), settledPlayer(), NOW)).toBe('merge-goblin');
-    expect(monsterOf(mergedFacts(), withReviews([approved]), settledPlayer(), RAID_NOW)).toBe(
-      'merge-goblin',
-    );
+  it('The Silent Monolith is a merge with no review of any kind in the Raid act', () => {
+    const raiding = inAct(settledPlayer(), 'raid');
+    expect(monsterOf(mergedFacts(), withReviews([]), raiding)).toBe('silent-monolith');
+    for (const act of ['scout', 'boss', null] as const) {
+      // Wednesday is not enough: only the act counts.
+      const player = inAct(settledPlayer(), act);
+      expect(monsterOf(mergedFacts(), withReviews([]), player, RAID_NOW)).toBe('merge-goblin');
+    }
+    expect(monsterOf(mergedFacts(), withReviews([approved]), raiding)).toBe('merge-goblin');
   });
 
   it("Act III's merge fights the week's Mogul when one is set", () => {
     const withMogul = settledPlayer(AUTHOR_ID, {
       moguls: { ...createPlayerState(AUTHOR_ID).moguls, current: 'founder' },
     });
-    expect(monsterOf(mergedFacts(), withReviews([approved]), withMogul, BOSS_NOW)).toBe('founder');
-    expect(monsterOf(mergedFacts(), withReviews([approved]), withMogul, NOW)).toBe('merge-goblin');
-    expect(monsterOf(mergedFacts(), withReviews([approved]), settledPlayer(), BOSS_NOW)).toBe(
+    // The Boss act on a Monday, and after the Boss is beaten: the Mogul. Before it, even on Friday: not.
+    for (const act of ['boss', null] as const) {
+      expect(monsterOf(mergedFacts(), withReviews([approved]), inAct(withMogul, act), NOW)).toBe(
+        'founder',
+      );
+    }
+    for (const act of ['scout', 'raid'] as const) {
+      expect(
+        monsterOf(mergedFacts(), withReviews([approved]), inAct(withMogul, act), BOSS_NOW),
+      ).toBe('merge-goblin');
+    }
+    expect(monsterOf(mergedFacts(), withReviews([approved]), inAct(settledPlayer(), 'boss'))).toBe(
       'merge-goblin',
     );
     const review = run(
       reviewEvent('APPROVED'),
-      settledPlayer(REVIEWER_ID, {
-        moguls: { ...createPlayerState(AUTHOR_ID).moguls, current: 'founder' },
-      }),
-      undefined,
-      BOSS_NOW,
+      inAct(
+        settledPlayer(REVIEWER_ID, {
+          moguls: { ...createPlayerState(AUTHOR_ID).moguls, current: 'founder' },
+        }),
+        'boss',
+      ),
     );
     expect(review.monster).toBe('merge-goblin');
   });
@@ -958,13 +974,9 @@ describe('purity', () => {
 });
 
 describe('design.md 4.5 worked examples', () => {
-  // The design table prints rounded figures (Zone 162.6 at level 23, 721 at level 60; the formula
-  // (L+1)^1.6 gives 161.56 and 718.67). Example 1 reproduces to the digit; the others are asserted
-  // exactly against the formula and within 1% of the printed figure.
-  const within1Percent = (actual: number, printed: number) =>
-    expect(Math.abs(actual - printed) / printed).toBeLessThan(0.01);
+  // Zone is (L+1)^1.25: 2.38 at level 1, 53.12 at level 23 and 170.48 at level 60.
 
-  it('1. first merged PR, 120 LoC, solo: (90+71) x 0.5 = 80 points, Power 1, level 1, 242 XP, 48% to level 2', () => {
+  it('1. first merged PR, 120 LoC, solo: (90+71) x 0.5 = 80 points, Power 1, level 1, 190 XP, 38% to level 2', () => {
     const pr = mergedFacts({
       stats: { additions: 100, deletions: 20, changedFiles: 3, commits: 1 },
     });
@@ -972,9 +984,10 @@ describe('design.md 4.5 worked examples', () => {
     expect(result.points).toBe(80);
     expect(result.power).toBe(1);
     expect(result.level).toBe(1);
-    expect(result.zone).toBeCloseTo(3.03, 2);
-    expect(result.xp).toBe(242);
-    expect(Math.round((result.xp / 500) * 100)).toBe(48);
+    expect(result.zone).toBeCloseTo(2.38, 2);
+    expect(result.xp).toBe(190);
+    expect(result.work).toBe(80);
+    expect(Math.round((result.xp / 500) * 100)).toBe(38);
   });
 
   it('2. merged 300 LoC PR approved by a teammate, level 23, Power 3.5: 232 points', () => {
@@ -990,18 +1003,18 @@ describe('design.md 4.5 worked examples', () => {
     expect(result.points).toBe(90 + 112 + 30);
     expect(result.power).toBe(3.5);
     expect(result.level).toBe(23);
-    expect(result.xp).toBe(Math.floor(232 * 3.5 * Math.pow(24, 1.6)));
-    expect(result.xp).toBe(131_187);
-    within1Percent(result.xp, 132_000);
+    expect(result.xp).toBe(Math.floor(232 * 3.5 * Math.pow(24, 1.25)));
+    expect(result.xp).toBe(43_134);
+    expect(result.work).toBe(812);
   });
 
   it('3. approve a PR at level 23, Power 3.5: 40 points', () => {
     const player = playerAtLevel(23, REVIEWER_ID, { charms: [charm(2.5)] });
     const result = run(reviewEvent('APPROVED'), player);
     expect(result.points).toBe(40);
-    expect(result.xp).toBe(Math.floor(40 * 3.5 * Math.pow(24, 1.6)));
-    expect(result.xp).toBe(22_618);
-    within1Percent(result.xp, 22_760);
+    expect(result.xp).toBe(Math.floor(40 * 3.5 * Math.pow(24, 1.25)));
+    expect(result.xp).toBe(7_436);
+    expect(result.work).toBe(140);
   });
 
   it('4. approve + 6 inline comments at level 60, Power 5: 40 + 30 = 70 points', () => {
@@ -1020,11 +1033,36 @@ describe('design.md 4.5 worked examples', () => {
       xp += result.xp;
       ({ player, pr } = applyScoreResult(player, pr, result));
     }
-    const zone = Math.pow(61, 1.6);
+    const zone = Math.pow(61, 1.25);
     expect(points).toBe(70);
     expect(xp).toBe(Math.floor(40 * 5 * zone) + 6 * Math.floor(5 * 5 * zone));
-    expect(xp).toBe(251_529);
-    within1Percent(xp, 252_000);
+    expect(xp).toBe(59_661);
     expect(player.xp).toBe(D2_XP[60]! + xp);
+  });
+});
+
+describe('work: the XP before Zone, which sets later targets (Requirement 6.2)', () => {
+  it('is round(points x power), whatever the level', () => {
+    for (const level of [1, 23, 60]) {
+      const result = run(openedEvent(), playerAtLevel(level, AUTHOR_ID, { charms: [charm(0.25)] }));
+      // 10 points x 1.25 Power = 12.5, rounded up.
+      expect(result.work).toBe(13);
+    }
+    expect(run(openedEvent(), settledPlayer()).work).toBe(10);
+  });
+
+  it('counts the daily first-event points, like the XP does', () => {
+    const result = run(openedEvent(), createPlayerState(AUTHOR_ID));
+    expect(result.points).toBe(30);
+    expect(result.work).toBe(30);
+  });
+
+  it('is 0 for a skipped event', () => {
+    const fromBot = run({ ...openedEvent(), actor: bot(AUTHOR_ID) }, settledPlayer());
+    const closed = run(closedEvent(), settledPlayer());
+    for (const result of [fromBot, closed]) {
+      expect(result.skip).not.toBeNull();
+      expect(result.work).toBe(0);
+    }
   });
 });

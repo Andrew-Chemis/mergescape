@@ -699,7 +699,7 @@ describe('GET /me', () => {
         act: 'scout',
         clearedActs: [],
         weeklyXp: 0,
-        targets: { scout: 1200, raid: 2000, boss: 3000 },
+        targets: { scout: 800, raid: 1300, boss: 1800 },
         mogul: 'two-pizza-boss',
         nextMogul: null,
         played: [],

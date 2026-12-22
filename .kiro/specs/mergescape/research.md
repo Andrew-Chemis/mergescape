@@ -9,7 +9,7 @@ Collected 2026-11-06 while writing the Mergescape spec. Everything an implemente
 | # | Question | Answer (short) | Section |
 |---|---|---|---|
 | Q1 | What is "Diablo exp math"? | Diablo II uses a 99-row lookup table, not a formula. Use the table verbatim. | §2 |
-| Q2 | How do we make a table spanning 500 → 3.5 billion work with per-event rewards? | Scale rewards by a level-dependent Zone multiplier, mirroring D2's monster-level scaling. Exponent 1.6 chosen by simulation. | §3 |
+| Q2 | How do we make a table spanning 500 → 3.5 billion work with per-event rewards? | Scale rewards by a level-dependent Zone multiplier, mirroring D2's monster-level scaling. Exponent 1.6 chosen by simulation, lowered to 1.25 on 2026-12-22. | §3 |
 | Q3 | How much do agentic power users actually ship? | Roughly 10–15 merged PRs/week for heavy CLI-agent users; top-decile orgs average 2.6/dev/week; agent PRs merge less reliably and inflate LoC faster than merges. | §4 |
 | Q4 | What is the minimal secure GitHub integration? | A GitHub App with `Pull requests: Read` + `Metadata: Read`, webhook-driven, HMAC-verified, no stored user tokens. | §5 |
 | Q5 | What does the AWS bill look like? | $0 to ~1,000 users, ≈$15–25/month at 10,000, if DynamoDB is provisioned (not on-demand) and badges sit behind CloudFront. | §6 |
@@ -80,6 +80,12 @@ def run(weekly_points, e, mult, years=15):
             if m not in out and level_for(xp) >= m: out[m] = w/52
     return out
 ```
+
+### 2026-12-22: the point rates were wrong, exponent lowered to 1.25
+
+The estimate above, kept as history, assumed 500 points a week for a casual player and 2,000 for a power user. The rules as built pay about 1,300 and 4,000, plus up to 500 streak points. At 1.6 that made levels arrive about four times faster than intended.
+
+**Decision: e = 1.25**, and 1.30 with the Overclock voucher. The simulated pace for the new rules is in design.md §5.3. The exponent should not change once people have levels.
 
 ---
 

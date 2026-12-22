@@ -75,13 +75,13 @@ export function voucherPrice(player: PlayerState): number {
   return SHOP.voucherBase + SHOP.voucherStep * player.vouchers.length;
 }
 
-/** The Zone exponent a set of Vouchers implies: 1.65 with Overclock, otherwise 1.6. */
+/** The Zone exponent a set of Vouchers implies: 1.30 with Overclock, otherwise 1.25. */
 export function zoneExponentFor(vouchers: readonly VoucherId[]): number {
   return vouchers.includes('overclock') ? OVERCLOCK_ZONE_EXPONENT : ZONE_EXPONENT;
 }
 
 /**
- * Add a Voucher to the player. Overclock also sets `zoneExponent` to 1.65 on the player, so events
+ * Add a Voucher to the player. Overclock also sets `zoneExponent` to 1.30 on the player, so events
  * scored before the purchase keep their Zone and only later events use the new exponent (Requirement 9.6).
  * Gold is not touched here; `buyVoucher` in shop.ts pays for it.
  */

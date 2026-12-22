@@ -13,7 +13,7 @@
 
   let { week }: Props = $props();
 
-  // Without a run, show the targets a new adventurer gets: a flat 2,000 XP split 60/100/150%.
+  // Without a run, show the targets a new adventurer gets: 40%, 65% and 90% of a flat 2,000 XP base.
   const targets = $derived<Record<ActId, number>>(
     week?.targets ?? {
       scout: Math.round(FLAT_TARGET_XP * ACT_TARGET_FRACTION.scout),
@@ -78,9 +78,7 @@
   <Meter fraction={meter.fraction} label={meter.label} name={meter.name} tone="gold" />
 </div>
 {#if !week}
-  <p class="note hint">
-    No run yet. These are the targets for a new adventurer (a flat {formatInt(FLAT_TARGET_XP)} XP a week).
-  </p>
+  <p class="note hint">No run yet. These are the targets for a new adventurer.</p>
 {/if}
 
 <style>

@@ -25,6 +25,7 @@ import {
   applyPetWeekly,
   applyScoreResult,
   autoPlayPledges,
+  DAY_MS,
   evaluateFeats,
   isoWeekKey,
   levelFor,
@@ -33,7 +34,6 @@ import {
   recordWorldEvent,
   score,
   startRun,
-  weekStartUtc,
 } from '@mergescape/shared';
 import type {
   FeatUnlock,
@@ -108,9 +108,11 @@ function noPr(playerId: number): PRState {
 /**
  * Close last week and open this one for a player (Requirements 5.3, 6.1, 6.2, 7.2, 9.3), as data.
  *
- * - Last week's weekly XP joins the profile's history (8 entries); skipped weeks count as zero.
- * - The weekly streak is scored for last week (1 merge or 3 reviews qualifies); a week with no activity
- *   breaks it. Its XP and gold go to the character only, not to last week's total or this week's.
+ * - Last week's work (XP before Zone) joins the profile's work history (8 entries); skipped weeks count as
+ *   zero. The new targets price it at the Zone the player has now.
+ * - The weekly streak is scored for the last week the profile was in (1 merge or 3 reviews qualifies),
+ *   however long ago that was; a week that does not qualify, or is skipped, pauses the count. Its XP and
+ *   gold go to the character only, not to last week's total or this week's.
  * - Vocation is recomputed from skill XP, and the Mogul bag, the Founder's Board and the Pledge hand move
  *   on through the shared `startRun`.
  *
@@ -128,7 +130,7 @@ export function planRollover(
   let player = toPlayerState(profile);
   if (profileRolled) {
     return {
-      run: startRun({ player, now, seed, history: profile.history }).run,
+      run: startRun({ player, now, seed, workHistory: profile.workHistory }).run,
       profilePatch: null,
       streakRow: null,
       unlocked: [],
@@ -137,18 +139,18 @@ export function planRollover(
 
   const before = player;
   const unlocked: FeatUnlock[] = [];
-  let history = [...profile.history];
+  let workHistory = [...profile.workHistory];
   let streakRow: EventRow | null = null;
   if (profile.runWeek !== null) {
     const gap = Math.max(1, weeksBetween(profile.runWeek, weekKey));
-    history = [
-      ...history,
-      previous?.run.weeklyXp ?? 0,
+    workHistory = [
+      ...workHistory,
+      previous?.run.weeklyWork ?? 0,
       ...new Array<number>(gap - 1).fill(0),
     ].slice(-MEDIAN_WEEKS);
 
+    // Paid once however late the rollover runs: the write below moves `run_week` off that week.
     const qualified =
-      gap === 1 &&
       previous !== null &&
       (previous.merges >= STREAK_MIN_MERGES || previous.reviews >= STREAK_MIN_REVIEWS);
     const event: WeeklyStreakEvent = {
@@ -165,11 +167,13 @@ export function planRollover(
     player = streakFeats.player;
     unlocked.push(...streakFeats.unlocked);
     if (result.skip === null && result.skill !== null) {
+      // The row is keyed to the week after the one it pays for, as on an on-time rollover, so a late
+      // retry in another week rewrites the same row.
+      const paidAt = weekStartMs(profile.runWeek) + 7 * DAY_MS;
       streakRow = {
         userId: profile.id,
-        // Fixed to the start of the week, so a retried rollover rewrites the same row.
-        ts: new Date(weekStartUtc(now)).toISOString(),
-        deliveryId: `streak-${weekKey}`,
+        ts: new Date(paidAt).toISOString(),
+        deliveryId: `streak-${isoWeekKey(paidAt)}`,
         kind: 'weekly_streak',
         points: result.points,
         power: result.power,
@@ -185,7 +189,7 @@ export function planRollover(
     }
   }
 
-  const started = startRun({ player, now, seed, history });
+  const started = startRun({ player, now, seed, workHistory });
   // Once per run start (this write is the single step that moves the profile into the week): the pet's
   // weekly supply, then a look at the Feats the new week can have reached.
   const petted = applyPetWeekly(started.player);
@@ -209,7 +213,7 @@ export function planRollover(
       mogulBoardWeek: next.moguls.boardWeek,
       vocation: vocationFor(next.skillXp),
       runWeek: weekKey,
-      history,
+      workHistory,
       // The Act clears paid belong to the week that is over.
       actsPaid: null,
     },

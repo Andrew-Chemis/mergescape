@@ -241,6 +241,58 @@ describe('ingest banks supplies and evaluates Feats', () => {
   });
 });
 
+describe('the onboarding Charm', () => {
+  const sum = (charms: MeResponse['charms']) => charms.map((c) => [c.id, c.copies]);
+
+  it('grants one Common after the first scored event, never again, even once sold', async () => {
+    const g = makeGame();
+    await g.signIn(AUTHOR_ID);
+    expect((await me(g)).charms).toEqual([]);
+    const opened = fixtureDelivery('pull_request.opened', renumber(17));
+    await g.deliver(opened);
+    const [gift] = (await me(g)).charms;
+    expect(gift?.rarity).toBe('common');
+    // It arrives after the event that brought it: that row has no Charm Power.
+    expect((await g.db.listEvents(AUTHOR_ID, { limit: 5 })).rows[0]?.power).toBe(1);
+
+    await g.deliver(opened);
+    await g.deliver(fixtureDelivery('pull_request.opened', renumber(31)));
+    expect(sum((await me(g)).charms)).toEqual([[gift?.id, 1]]);
+
+    const sold = await g.post('/shop/sell', { requestId: rid(), charmId: gift?.id });
+    expect(sold.status).toBe(200);
+    await g.deliver(fixtureDelivery('pull_request.opened', renumber(32)));
+    expect((await me(g)).charms).toEqual([]);
+    auditSchema(g.fake);
+  });
+
+  it('still arrives when the player sent an expedition by hand before the first event', async () => {
+    const g = makeGame();
+    await g.signIn(AUTHOR_ID);
+    const sent = await g.post('/expedition/send', {
+      requestId: rid(),
+      region: 'koko-woods',
+      choice: 'forage',
+    });
+    expect(sent.status).toBe(200);
+    g.clock.now += 5 * HOUR;
+    expect((await g.post('/expedition/collect', { requestId: rid() })).status).toBe(200);
+    expect((await me(g)).charms).toEqual([]);
+
+    await g.deliver(fixtureDelivery('pull_request.opened', renumber(17)));
+    expect((await me(g)).charms).toHaveLength(1);
+  });
+
+  it('is granted once when the first two events race', async () => {
+    const g = makeGame();
+    await g.signIn(AUTHOR_ID);
+    await Promise.all(
+      [17, 31].map((number) => g.deliver(fixtureDelivery('pull_request.opened', renumber(number)))),
+    );
+    expect((await me(g)).charms.map((c) => c.copies)).toEqual([1]);
+  });
+});
+
 describe('the onboarding expedition', () => {
   it('sends the free 4 h Koko Woods Forage once, after the first scored event', async () => {
     const g = makeGame();
@@ -431,12 +483,12 @@ describe('GET /expedition', () => {
     ).toEqual([
       ['koko-woods', 0, true],
       ['crossroads-of-wix', 2, false],
-      ['orrl-falls', 8, false],
-      ['silverhall', 16, false],
-      ['koko-deep-woods', 24, false],
-      ['mazu-deep', 32, false],
-      ['quu-spire', 48, false],
-      ['garbage-collector', 64, false],
+      ['orrl-falls', 5, false],
+      ['silverhall', 9, false],
+      ['koko-deep-woods', 14, false],
+      ['mazu-deep', 20, false],
+      ['quu-spire', 28, false],
+      ['garbage-collector', 38, false],
     ]);
     expect(view.regions.every((region) => region.lean === null)).toBe(true);
     expect(

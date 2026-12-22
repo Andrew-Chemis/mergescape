@@ -2,7 +2,7 @@ import { MOGUL_RULES } from './constants';
 import { charmDefinition, restoreCharm } from './charms';
 import type { CharmSale } from './charms';
 import { creditSale } from './economy';
-import { actWindow, DAY_MS, HOUR_MS, weekStartUtc } from './calendar';
+import { DAY_MS, HOUR_MS, weekStartUtc } from './calendar';
 import { eventLines, firstReviewTime, linesUnder, mergeFacts } from './facts';
 import { tidy } from './math';
 import { deriveSeed, mulberry32, shuffle } from './rng';
@@ -26,8 +26,9 @@ import type {
  * invented names. Nothing here names a real person, company, product or logo; a test scans this file's
  * copy for a denylist of obvious real names. The satire disclaimer below is shown in the Bestiary.
  *
- * A modifier applies only to events scored in the Boss act window (Fri-Sun), except the two whose text
- * says "this week" or "all week" (the Leather Jacket and the Founder), which apply from Monday.
+ * A modifier applies to the whole Boss fight: every event scored once the Raid act has cleared, until the
+ * week ends, on any weekday. The two whose text says "this week" or "all week" (the Leather Jacket and the
+ * Founder) apply from Monday.
  */
 
 export const MOGUL_DISCLAIMER =
@@ -42,7 +43,7 @@ export interface MogulDefinition extends Mogul {
   modifier: string;
   /** The joke, for the Bestiary. */
   joke: string;
-  /** `boss`: Fri-Sun only; `week`: from Monday. */
+  /** `boss`: from the Raid clear to the end of the week; `week`: from Monday. */
   scope: MogulScope;
 }
 
@@ -132,9 +133,19 @@ export const MOGUL_COSMETICS: readonly Cosmetic[] = [
 // Selection: a shuffled bag, no repeats until all six have appeared (Requirement 7.2)
 // ---------------------------------------------------------------------------------------------
 
+/** A new character's first cycle: a shuffle in which a leading Founder swaps with the second. */
+function firstCycle(seed: number): MogulId[] {
+  const cycle = shuffle(MOGUL_IDS, mulberry32(deriveSeed(seed, 'mogul-bag')));
+  if (cycle[0] === 'founder') {
+    [cycle[0], cycle[1]] = [cycle[1] as MogulId, cycle[0] as MogulId];
+  }
+  return cycle;
+}
+
 /**
  * Draw this week's Mogul from the profile's bag. The bag holds the Moguls still to come in the cycle, in
- * order; an empty or unusable bag (a new profile) is filled with a fresh shuffle first. The returned bag
+ * order; an empty or unusable bag (a new profile) is filled with a fresh shuffle first, in which the
+ * Founder never comes first: he halves points all week, too much for a first one. The returned bag
  * is never empty: when the sixth Mogul of a cycle is drawn the next cycle is shuffled at once (and never
  * opens with the Mogul just drawn), so `bag[0]` always names next week's Mogul for the Charm and the
  * Voucher that reveal it. Deterministic in `seed`.
@@ -144,8 +155,7 @@ export function selectMogul(
   seed: number,
 ): { mogul: MogulId; bag: MogulId[] } {
   const usable = [...new Set(bag.filter((id) => isMogulId(id)))];
-  const cycle =
-    usable.length > 0 ? usable : shuffle(MOGUL_IDS, mulberry32(deriveSeed(seed, 'mogul-bag')));
+  const cycle = usable.length > 0 ? usable : firstCycle(seed);
   const [mogul, ...rest] = cycle as [MogulId, ...MogulId[]];
   if (rest.length > 0) {
     return { mogul, bag: rest };
@@ -159,7 +169,7 @@ export function selectMogul(
 
 /**
  * Next week's Mogul, if the player may see it (Scout's Eye voucher or the revealing Legendary Charm);
- * otherwise null. The Charm's "ban one" is not modelled here.
+ * otherwise null.
  */
 export function revealedNextMogul(player: PlayerState): MogulId | null {
   return canSeeNextMogul(player) ? (player.moguls.bag[0] ?? null) : null;
@@ -169,16 +179,21 @@ export function revealedNextMogul(player: PlayerState): MogulId | null {
 // Modifiers
 // ---------------------------------------------------------------------------------------------
 
+/** True once the Raid act has cleared: the Boss act is being played, or has been beaten. */
+export function bossActReached(player: PlayerState): boolean {
+  return player.week.act === 'boss' || player.week.act === null;
+}
+
 /**
  * The Mogul whose modifier applies to this event, or null. The weekly streak never takes a modifier: it
  * belongs to the week that just closed.
  */
-export function activeMogul(player: PlayerState, event: GameEvent, now: number): MogulId | null {
+export function activeMogul(player: PlayerState, event: GameEvent): MogulId | null {
   const id = player.moguls.current;
   if (id === null || event.kind === 'weekly_streak') {
     return null;
   }
-  return mogulDefinition(id).scope === 'week' || actWindow(now) === 'boss' ? id : null;
+  return mogulDefinition(id).scope === 'week' || bossActReached(player) ? id : null;
 }
 
 /** Lines counted toward size points: the Rocket Man counts each deletion twice. */
@@ -271,7 +286,7 @@ export function mogulFactors(mogul: MogulId | null, event: GameEvent, pr: PRStat
 
 /** Power the Rocket Man and the Leather Jacket add to this event (as Combat Log lines). */
 export function mogulPowerLines(player: PlayerState, ctx: PowerContext): BreakdownLine[] {
-  const mogul = activeMogul(player, ctx.event, ctx.now);
+  const mogul = activeMogul(player, ctx.event);
   if (mogul === 'leather-jacket' && player.moguls.chain > 0) {
     const rules = MOGUL_RULES.leatherJacket;
     const chain = player.moguls.chain;

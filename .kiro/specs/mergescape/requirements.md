@@ -8,7 +8,7 @@ Companion documents in this folder: `game-design.md` (pillars, kinds of fun, loo
 
 Out of scope for this spec: leaderboards, guilds, notifications or email, mobile apps, backfill of history, issue-comment scoring, any write access to GitHub, any real-money purchase.
 
-Glossary: **Points** base score of an event · **Power** multiplier from Charms and Pledges · **Zone** level-based multiplier `(L+1)^1.6` · **Charm** persistent passive (Balatro Joker analogue) · **Pledge** weekly contract card · **Mogul** parody boss · **Renown** lifetime Mogul kills · **Run** one calendar week, Monday 00:00 UTC.
+Glossary: **Points** base score of an event · **Power** multiplier from Charms and Pledges · **Zone** level-based multiplier `(L+1)^1.25` · **Work** an event's XP before Zone, `round(Points × Power)` · **Charm** persistent passive (Balatro Joker analogue) · **Pledge** weekly contract card · **Mogul** parody boss · **Renown** lifetime Mogul kills · **Run** one calendar week, Monday 00:00 UTC.
 
 ---
 
@@ -62,11 +62,11 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 #### Acceptance Criteria
 
 1. THE scorer SHALL be a pure function `(event, playerState, prState, now) → ScoreResult` in a shared package with no I/O, usable from both Lambda and the browser.
-2. THE scorer SHALL award Points per event exactly as design.md §4.2: opened 10 (max 5 per UTC day), merged 90, size `round(40·log2(1+(additions+deletions)/50))` capped at 120, party bonus 30, approve or changes-requested review 40 (max 2 per PR per reviewer), comment-only review 15 (max 1 per PR per reviewer), inline comment 5 (max 10 per PR per reviewer), verified kill 25, riposte 15, daily first event 20, weekly streak 50 × consecutive weeks capped at 10.
+2. THE scorer SHALL award Points per event exactly as design.md §4.2: opened 10 (max 5 per UTC day), merged 90, size `round(40·log2(1+(additions+deletions)/50))` capped at 120, party bonus 30, approve or changes-requested review 40 (max 2 per PR per reviewer), comment-only review 15 (max 1 per PR per reviewer), inline comment 5 (max 10 per PR per reviewer), verified kill 25, riposte 15, daily first event 20, weekly streak 50 × active weeks capped at 10; a missed week pauses the count and never resets it.
 3. IF the human credited for a merged PR (its author, or the human who merged a bot's PR) merged it themselves, or a bot merged it on their behalf, and no other human reviewed it THEN the scorer SHALL halve the merge, size and party points, and SHALL NOT award the credited human a verified kill or Riposte credit for it.
 4. IF a PR's base ref is not the repository default branch THEN the scorer SHALL halve all its points.
 5. THE scorer SHALL compute `Power = 1 + Σ(active Charm powers) + Σ(equipped gear power, incl. set bonus) + active Pledge bonus + Feat bonus`, capped at 9, starting at 1 for a new character.
-6. THE scorer SHALL compute `Zone = (L+1)^e` where L is the character level at scoring time and e is 1.6, or 1.65 when the Overclock voucher is owned.
+6. THE scorer SHALL compute `Zone = (L+1)^e` where L is the character level at scoring time and e is 1.25, or 1.30 when the Overclock voucher is owned.
 7. THE scorer SHALL compute `XP = floor(Points × Power × Zone)` and SHALL credit it to both character XP and the skill named in design.md §4.2.
 8. THE ScoreResult SHALL include an ordered breakdown of every contributing term (label, value) sufficient to render the Combat Log expansion.
 9. WHEN the worked examples in design.md §4.5 are run THEN the scorer SHALL reproduce them exactly.
@@ -91,9 +91,9 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 #### Acceptance Criteria
 
 1. WHEN Monday 00:00 UTC passes THEN the rollover job SHALL create the week's run with act targets, the week's Mogul, a drawn Pledge hand of 5, and a seeded RNG for shop stock.
-2. THE run SHALL have three acts in order, Scout, Raid, Boss, with targets of 60%, 100% and 150% of the player's 8-week median weekly XP.
-3. IF the player has fewer than 3 weeks of history THEN the targets SHALL be based on a flat 2,000 XP.
-4. THE targets SHALL never exceed 2× the previous week's actual XP.
+2. THE run SHALL have three acts in order, Scout, Raid, Boss, with targets of 40%, 65% and 90% of a base, rounded, where the base is the median of the player's weekly work over the last 8 closed weeks (a skipped week counting 0) multiplied by Zone at the player's level at run start. An event's work SHALL be `round(Points × Power)`, and targets and progress SHALL be shown in XP.
+3. IF the history is empty or its median is 0 THEN the base SHALL be a flat 2,000 XP, and IF the player has fewer than 3 closed weeks THEN the base SHALL be at least 2,000 XP.
+4. THE targets SHALL never exceed 2× the previous week's actual work multiplied by the same Zone, and a previous week of 0 SHALL set no ceiling.
 5. WHEN weekly XP crosses the current act's target THEN the system SHALL clear that act immediately, pay its gold, open the shop, and make the next act current; acts SHALL NOT be skipped.
 6. IF the week ends with an act uncleared THEN the system SHALL apply no penalty.
 7. WHEN the Boss act clears THEN the system SHALL increment Renown by 1, and SHALL offer a Legendary Charm on every 4th Renown.
@@ -106,9 +106,9 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 #### Acceptance Criteria
 
 1. THE system SHALL implement the six Moguls and their modifiers exactly as design.md §6.2: The Rocket Man, The Leather Jacket, The Turtleneck, The Hoodie, The Founder, The Two-Pizza Boss.
-2. THE rollover job SHALL pick one Mogul per week without repeats until all six have appeared, then reshuffle.
+2. THE rollover job SHALL pick one Mogul per week without repeats until all six have appeared, then reshuffle. A new character's first Mogul SHALL never be The Founder.
 3. THE client SHALL show the week's Mogul and modifier from Monday.
-4. THE Mogul modifier SHALL apply only to events scored during the Boss act window, except modifiers whose text says "this week" which apply from Monday.
+4. THE Mogul modifier SHALL apply to every event scored after the Raid act clears until the week ends, also after the Boss is beaten and whatever the weekday; the event that clears the Raid SHALL not be affected. The modifiers of The Leather Jacket and The Founder SHALL instead apply all week from Monday.
 5. THE codebase, assets and copy SHALL contain no real person's name, likeness, company name or logo; the Bestiary SHALL display the satire disclaimer from design.md §6.2.
 
 ### Requirement 8: Gold and Shop
@@ -137,7 +137,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 3. WHEN a run begins THEN the system SHALL draw 5 Pledges; the player MAY play up to 3 until Tuesday 23:59 UTC, after which the top 3 undrawn SHALL auto-play.
 4. WHEN any event is scored THEN the system SHALL evaluate Pledge progress and SHALL apply each completion bonus at most once per week.
 5. THE system SHALL implement the six Vouchers in design.md §6.5, each buyable once, priced 150 + 50 per voucher already owned.
-6. WHEN Overclock is bought THEN the Zone exponent SHALL change to 1.65 for events scored afterwards only.
+6. WHEN Overclock is bought THEN the Zone exponent SHALL change to 1.30 for events scored afterwards only.
 
 ### Requirement 10: Client
 
@@ -196,7 +196,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 
 1. WHEN an event is scored THEN the system SHALL bank supplies per game-design.md §6.1 (Ore, Timber, Lore, Ink, Provisions, Flux) with no cap and no decay.
 2. THE system SHALL allow the player to send the character on one expedition at a time to an unlocked region for 4, 12, 24 or 48 hours, paying Provisions 1/2/4/6; the 4-hour Forage SHALL always be available free.
-3. THE system SHALL unlock regions by Renown per game-design.md §6.2 (Koko Woods 0, Crossroads of Wix 2, Orrl Falls 8, Silverhall 16, Koko Deep Woods 24, Mazu Deep 32, Quu Spire 48, The Garbage Collector 64).
+3. THE system SHALL unlock regions by Renown per game-design.md §6.2 (Koko Woods 0, Crossroads of Wix 2, Orrl Falls 5, Silverhall 9, Koko Deep Woods 14, Mazu Deep 20, Quu Spire 28, The Garbage Collector 38).
 4. WHEN an expedition is sent THEN the api service SHALL store a seed on the `EXPEDITION#` item and SHALL roll loot from that seed on collection, so repeated requests return identical loot.
 5. WHEN an expedition's return time passes THEN the character SHALL be shown as returned with uncollected loot; collection SHALL be an explicit player action and SHALL never expire.
 6. THE system SHALL NOT auto-send expeditions, except the single onboarding expedition to Koko Woods after the first scored event.

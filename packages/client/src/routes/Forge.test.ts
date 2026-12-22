@@ -66,7 +66,7 @@ describe('Forge, the three stations', () => {
     expect(textOf(row('Mithril Blade'))).toContain('Needs level 50');
     // Silver is open at Renown 16 (Silverhall), and the Dragon tier names both ways in.
     expect(textOf(row('Silver Blade'))).not.toContain('Needs');
-    expect(textOf(row('Dragon Blade'))).toContain('Needs level 90 or Renown 64');
+    expect(textOf(row('Dragon Blade'))).toContain('Needs level 90 or Renown 38');
     // Every recipe that could start is disabled while the Forge is busy; tiers not yet open have no button at all.
     const buttons = within(forge).getAllByRole('button', { name: /^Start / });
     expect(buttons).toHaveLength(6);

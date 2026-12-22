@@ -659,7 +659,7 @@ describe('Loaded Dice: once a week one event has Power 10', () => {
     const second = run(openedEvent(), after, pr);
     expect(second.power).toBe(1);
     expect(second.counterUpdates.loadedDiceUsed).toBeUndefined();
-    const nextWeek = { ...after, week: { loadedDiceUsed: false } };
+    const nextWeek = { ...after, week: { ...after.week, loadedDiceUsed: false } };
     expect(run(openedEvent(), nextWeek, pr).power).toBe(10);
   });
 
@@ -693,7 +693,7 @@ describe('Loaded Dice: once a week one event has Power 10', () => {
   it('is only ready while held and unspent, and only fires for an event', () => {
     expect(loadedDiceReady(dice)).toBe(true);
     expect(loadedDiceReady(settledPlayer())).toBe(false);
-    expect(loadedDiceReady({ ...dice, week: { loadedDiceUsed: true } })).toBe(false);
+    expect(loadedDiceReady({ ...dice, week: { ...dice.week, loadedDiceUsed: true } })).toBe(false);
     expect(loadedDiceFires(dice)).toBe(false);
     expect(computePower(dice)).toBe(1);
   });

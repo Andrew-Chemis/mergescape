@@ -10,6 +10,7 @@ import {
   RENOWN_PER_BIOME,
   TARGET_MAX_PREVIOUS_MULTIPLE,
 } from './constants';
+import { levelFor } from './d2table';
 import type { ActId } from './constants';
 import { WEEK_MS } from './calendar';
 import { payActClear } from './economy';
@@ -18,6 +19,7 @@ import { applyFounderBoard, mogulGoldMultiplier, selectMogul } from './moguls';
 import type { BoardEvent } from './moguls';
 import { drawHand } from './pledges';
 import { deriveSeed } from './rng';
+import { zoneFor } from './score';
 import { carryPendingPacks, generateStock, legendaryOffer, visitOf } from './shop';
 import type { Charm, PackKind, PlayerState, RunState } from './types';
 
@@ -62,21 +64,23 @@ export function median(values: readonly number[]): number {
 }
 
 /**
- * Act targets for a new run (Requirement 6.2 to 6.4). `history` is the weekly XP of every closed week,
- * oldest first (zero weeks included).
- * - With fewer than 3 weeks of history the base is a flat 2,000 XP; otherwise it is the median of the
- *   last 8 weeks. A median of 0 (a long idle spell) also uses the flat base, because a target of 0 would
- *   be cleared by any single event.
- * - Scout, Raid and Boss are 60%, 100% and 150% of the base, rounded.
- * - No target exceeds 2x the previous week's actual XP, so a quiet week does not leave an impossible
- *   next one. A previous week of exactly 0 XP carries no cap, for the same reason as the median.
+ * Act targets for a new run (Requirement 6.2 to 6.4). `workHistory` is the weekly work (XP before Zone)
+ * of every closed week, oldest first (zero weeks included); `zone` is the player's Zone multiplier as the
+ * run starts, so targets follow what the player does, not how much the same work used to be worth.
+ * - The base is the median work of the last 8 weeks times `zone`. No history, or a median of 0 (a long
+ *   idle spell), gives the flat 2,000 XP, because a target of 0 would be cleared by any single event.
+ * - With fewer than 3 weeks of history the flat 2,000 XP is also the floor of the base.
+ * - Scout, Raid and Boss are 40%, 65% and 90% of the base, rounded.
+ * - No target exceeds 2x the previous week's actual work priced at `zone`, so a quiet week does not leave
+ *   an impossible next one. A previous week of exactly 0 carries no cap, for the same reason as the median.
  */
-export function actTargets(history: readonly number[]): Record<ActId, number> {
-  const recentMedian = median(history.slice(-MEDIAN_WEEKS));
-  const base =
-    history.length < MIN_HISTORY_WEEKS || recentMedian <= 0 ? FLAT_TARGET_XP : recentMedian;
-  const previous = history.at(-1) ?? 0;
-  const ceiling = previous > 0 ? TARGET_MAX_PREVIOUS_MULTIPLE * previous : Infinity;
+export function actTargets(workHistory: readonly number[], zone: number): Record<ActId, number> {
+  const recentMedian = median(workHistory.slice(-MEDIAN_WEEKS));
+  const earned = recentMedian > 0 ? recentMedian * zone : FLAT_TARGET_XP;
+  const base = workHistory.length < MIN_HISTORY_WEEKS ? Math.max(FLAT_TARGET_XP, earned) : earned;
+  const previous = workHistory.at(-1) ?? 0;
+  const ceiling =
+    previous > 0 ? Math.round(TARGET_MAX_PREVIOUS_MULTIPLE * previous * zone) : Infinity;
   const target = (act: ActId): number =>
     Math.min(Math.round(ACT_TARGET_FRACTION[act] * base), ceiling);
   return { scout: target('scout'), raid: target('raid'), boss: target('boss') };
@@ -98,8 +102,8 @@ export function biomeFor(renown: number): (typeof BIOMES)[number] {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * The player as the scorer should see them this week: the Mogul, the Leather Jacket chain, the played
- * Pledges with their progress, and Loaded Dice's charge, read from the run item. Call it after loading
+ * The player as the scorer should see them this week: the Mogul, the act, the Leather Jacket chain, the
+ * played Pledges with their progress, and Loaded Dice's charge, read from the run item. Call it after loading
  * the profile and the current run, before `score()`.
  */
 export function playerWithRun(player: PlayerState, run: RunState): PlayerState {
@@ -111,7 +115,7 @@ export function playerWithRun(player: PlayerState, run: RunState): PlayerState {
       progress: run.pledgeProgress ?? {},
       completed: run.pledgesCompleted ?? [],
     },
-    week: { loadedDiceUsed: run.loadedDiceUsed ?? false },
+    week: { loadedDiceUsed: run.loadedDiceUsed ?? false, act: run.act },
   };
 }
 
@@ -126,9 +130,16 @@ export function runWithPlayer(run: RunState, player: PlayerState): RunState {
   };
 }
 
-/** Add XP to the run's weekly total. The backend does this with an atomic ADD; tests and previews use it. */
-export function addWeeklyXp(run: RunState, xp: number): RunState {
-  return { ...run, weeklyXp: run.weeklyXp + xp };
+/**
+ * Add a scored event's XP and work to the run's weekly totals. The backend does this with an atomic ADD;
+ * tests and previews use it.
+ */
+export function addWeeklyScore(run: RunState, scored: { xp: number; work: number }): RunState {
+  return {
+    ...run,
+    weeklyXp: run.weeklyXp + scored.xp,
+    weeklyWork: run.weeklyWork + scored.work,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -141,8 +152,8 @@ export interface StartRunInput {
   now: number;
   /** A fresh random uint32 for the week. It is stored as `shopSeed` and every draw derives from it. */
   seed: number;
-  /** Weekly XP of every closed week, oldest first. */
-  history: readonly number[];
+  /** Weekly work (XP before Zone) of every closed week, oldest first. */
+  workHistory: readonly number[];
 }
 
 export interface StartRunResult {
@@ -154,12 +165,13 @@ export interface StartRunResult {
 }
 
 /**
- * Begin the week's run (Requirement 6.1): targets from the history, this week's Mogul drawn from the bag,
+ * Begin the week's run (Requirement 6.1): targets from the work history at the player's Zone as it is now,
+ * this week's Mogul drawn from the bag,
  * a hand of 5 Pledges drawn from the deck, and the seed stored for the shop. The run starts at the Scout
  * act with the shop closed. Deterministic in `seed`, so a retried rollover creates the same run.
  */
 export function startRun(input: StartRunInput): StartRunResult {
-  const { now, seed, history } = input;
+  const { now, seed, workHistory } = input;
   const weekKey = isoWeekKey(now);
   // Last week's Founder must not act in this week, so settle the Board with no current Mogul.
   const settled = applyFounderBoard(
@@ -174,7 +186,11 @@ export function startRun(input: StartRunInput): StartRunResult {
     act: ACT_IDS[0],
     clearedActs: [],
     weeklyXp: 0,
-    targets: actTargets(history),
+    weeklyWork: 0,
+    targets: actTargets(
+      workHistory,
+      zoneFor(levelFor(settled.player.xp), settled.player.zoneExponent),
+    ),
     mogul: drawn.mogul,
     hand: drawHand(settled.player.deck, deriveSeed(seed, 'hand')),
     played: [],

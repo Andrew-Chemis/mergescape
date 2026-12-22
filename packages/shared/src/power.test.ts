@@ -168,7 +168,7 @@ describe('Loaded Dice', () => {
   });
 
   it('does nothing once this week charge is spent', () => {
-    const spent = { ...dice, week: { loadedDiceUsed: true } };
+    const spent = { ...dice, week: { ...dice.week, loadedDiceUsed: true } };
     expect(computePower(spent, ctxFor(openedEvent()))).toBe(1);
   });
 });

@@ -1,13 +1,13 @@
 /**
  * Fixture weeks and a week simulator for the onboarding tuning (game-design.md section 10, task 24).
  * Not part of the package API and not exported from index.ts. The simulator uses only the real rules:
- * `startRun`, `score`, `applyScoreResult`, `addWeeklyXp` and `clearAct`, in the order the backend runs them
+ * `startRun`, `score`, `applyScoreResult`, `addWeeklyScore` and `clearAct`, in the order the backend runs them
  * for every scored event, so what it reports is what a player would see.
  */
 import { DAY_MS } from './calendar';
 import type { ActId } from './constants';
 import { levelFor } from './d2table';
-import { addWeeklyXp, clearAct, playerWithRun, runWithPlayer, startRun } from './run';
+import { addWeeklyScore, clearAct, playerWithRun, runWithPlayer, startRun } from './run';
 import { score } from './score';
 import { applyScoreResult, createPlayerState } from './state';
 import {
@@ -198,6 +198,8 @@ export interface WeekOutcome {
   clears: { act: ActId; xp: number; day: number }[];
   /** Weekly XP at the end of the week. */
   weeklyXp: number;
+  /** Weekly work (XP before Zone) at the end of the week: what the next run's history takes. */
+  weeklyWork: number;
   /** The act still to be played when the week ended; null after the Boss cleared. */
   actAtEnd: ActId | null;
   /** The player after the week: XP, level, Renown and gold carry into the next one. */
@@ -210,8 +212,8 @@ export interface SimulateInput {
   player?: PlayerState;
   /** Monday 00:00 UTC of the week to play. */
   weekStart: number;
-  /** Weekly XP of every closed week, oldest first. */
-  history: readonly number[];
+  /** Weekly work of every closed week, oldest first. */
+  workHistory: readonly number[];
   events: readonly FixtureEvent[];
   /** Force the week's Mogul (the draw is random in production). */
   mogul?: MogulId;
@@ -224,15 +226,17 @@ export function simulateWeek(input: SimulateInput): WeekOutcome {
     player: input.player ?? createPlayerState(NEW_PLAYER_ID),
     now: input.weekStart + 5 * 60_000,
     seed: input.seed ?? 4242,
-    history: input.history,
+    workHistory: input.workHistory,
   });
   let run = input.mogul ? { ...started.run, mogul: input.mogul } : started.run;
   let player = playerWithRun(started.player, run);
   const clears: WeekOutcome['clears'] = [];
   for (const entry of [...input.events].sort((a, b) => a.at - b.at)) {
+    // The backend reloads the player with the stored run for every event, so the act is the current one.
+    player = playerWithRun(player, run);
     const result = score(entry.event, player, entry.pr, entry.at);
     const applied = applyScoreResult(player, entry.pr, result);
-    run = runWithPlayer(addWeeklyXp(run, result.xp), applied.player);
+    run = runWithPlayer(addWeeklyScore(run, result), applied.player);
     player = applied.player;
     // The backend calls clearAct once after each scored event adds its XP.
     const cleared = clearAct(run, player);
@@ -249,6 +253,7 @@ export function simulateWeek(input: SimulateInput): WeekOutcome {
   return {
     clears,
     weeklyXp: run.weeklyXp,
+    weeklyWork: run.weeklyWork,
     actAtEnd: run.act,
     player,
     run,

@@ -59,6 +59,7 @@ const xp = async (h: Harness, id = AUTHOR_ID): Promise<number | undefined> =>
   (await h.db.getProfile(id, true))?.xp;
 const rows = async (h: Harness, id = AUTHOR_ID) => (await h.db.listEvents(id, { limit: 50 })).rows;
 const weekly = async (h: Harness) => (await h.db.getWeekItem(AUTHOR_ID, '2026-46'))?.run.weeklyXp;
+const work = async (h: Harness) => (await h.db.getWeekItem(AUTHOR_ID, '2026-46'))?.run.weeklyWork;
 const guidOf = (event: ReturnType<typeof fixtureDelivery>): string =>
   event.headers['x-github-delivery'] ?? '';
 
@@ -100,14 +101,14 @@ describe('the lease on a claimed delivery', () => {
     // Once it has run out nothing can be alive: the redelivery takes the claim over and finishes.
     h.clock.now = START + DELIVERY_LEASE_MS + 1;
     expect((await h.handler(event)).statusCode).toBe(200);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(1);
     expect(h.fake.peek(`DELIVERY#${guidOf(event)}`, 'META')).toMatchObject({ status: 'done' });
 
     // And now it is a duplicate for good.
     h.clock.now += 100 * DELIVERY_LEASE_MS;
     await h.handler(event);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(h.metrics.totals.get('duplicates')).toBe(2);
     auditSchema(h.fake);
   });
@@ -131,15 +132,16 @@ describe('a delivery that fails after its profile commit', () => {
     const event = fixtureDelivery('pull_request.opened');
     failOnce(h, isEventRow);
     expect((await h.handler(event)).statusCode).toBe(500);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(0);
 
     vi.restoreAllMocks();
     expect((await h.handler(event)).statusCode).toBe(200);
     // The profile was not scored again; the row and the week's XP were finished, once.
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(1);
-    expect(await weekly(h)).toBe(90);
+    expect(await weekly(h)).toBe(71);
+    expect(await work(h)).toBe(30);
     expect((await h.db.getProfile(AUTHOR_ID, true))?.creditedDeliveries).toEqual([guidOf(event)]);
     // The week knows which credits it has counted.
     expect(h.fake.peek(`USER#${AUTHOR_ID}`, 'WEEK#2026-46')?.credited).toEqual(
@@ -147,9 +149,12 @@ describe('a delivery that fails after its profile commit', () => {
     );
 
     await h.handler(event);
-    expect(await xp(h)).toBe(90);
-    expect(await weekly(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
+    expect(await weekly(h)).toBe(71);
     expect(h.metrics.totals.get('events_scored')).toBe(1);
+    // The onboarding Charm was granted by the one commit, once.
+    const charms = (await h.db.getProfile(AUTHOR_ID, true))?.charms;
+    expect(charms?.map((held) => held.copies)).toEqual([1]);
     auditSchema(h.fake);
   });
 
@@ -161,18 +166,26 @@ describe('a delivery that fails after its profile commit', () => {
     expect((await h.handler(event)).statusCode).toBe(500);
     expect(h.logs.join('\n')).toContain('ThrottlingException');
     // The profile is credited and the row is written; the week is not.
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(1);
     expect(await weekly(h)).toBe(0);
+    expect(await work(h)).toBe(0);
+    // The ledger carries the work beside the XP: 10 points and the day's 20, at Power 1.
+    expect(h.fake.peek(`DELIVERY#${guidOf(event)}`, 'META')?.credits).toMatchObject({
+      [guidOf(event)]: { xp: 71, work: 30 },
+    });
 
     vi.restoreAllMocks();
     expect((await h.handler(event)).statusCode).toBe(200);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(1);
-    expect(await weekly(h)).toBe(90);
+    expect(await weekly(h)).toBe(71);
+    // The resumed credit added the ledger's work, not a new score of it.
+    expect(await work(h)).toBe(30);
     // The same again is a duplicate and adds nothing.
     await h.handler(event);
-    expect(await weekly(h)).toBe(90);
+    expect(await weekly(h)).toBe(71);
+    expect(await work(h)).toBe(30);
   });
 
   it('scores afresh, and does not trust the ledger, when the attempt died before its commit', async () => {
@@ -192,19 +205,24 @@ describe('a delivery that fails after its profile commit', () => {
 
     vi.restoreAllMocks();
     expect((await h.handler(event)).statusCode).toBe(200);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(1);
-    expect(await weekly(h)).toBe(90);
+    expect(await weekly(h)).toBe(71);
   });
 });
 
 describe('an Act clear', () => {
-  /** The author is 50 XP short of the Scout target, so the next opened PR (90 XP) clears the act. */
+  /** The author is 50 XP short of the Scout target, so the next opened PR (71 XP) clears the act. */
   async function almostCleared(): Promise<Harness> {
     const h = makeIngestHarness();
     await h.signIn(AUTHOR_ID);
     await ensureRun({ db: h.db, now: START, newSeed: () => SEED }, AUTHOR_ID);
-    await h.db.addWeekCredit(AUTHOR_ID, '2026-46', { xp: 1150, merge: false, review: false });
+    await h.db.addWeekCredit(AUTHOR_ID, '2026-46', {
+      xp: 750,
+      work: 0,
+      merge: false,
+      review: false,
+    });
     return h;
   }
   const gold = async (h: Harness) => (await h.db.getProfile(AUTHOR_ID, true))?.gold;
@@ -225,7 +243,7 @@ describe('an Act clear', () => {
     expect((await h.handler(event)).statusCode).toBe(200);
     expect((await week(h))?.run).toMatchObject({ act: 'raid', clearedActs: ['scout'] });
     expect(await gold(h)).toBe(paid);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
   });
 
   it('never clears an act whose payout failed, so the act cannot be cleared with nothing paid', async () => {
@@ -321,7 +339,7 @@ describe('a signed body replayed under a fresh delivery id', () => {
     const body = fixtureText('pull_request.opened');
     const first = delivery({ eventName: 'pull_request', body });
     expect((await h.handler(first)).statusCode).toBe(200);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
 
     const replay = delivery({
       eventName: 'pull_request',
@@ -331,7 +349,7 @@ describe('a signed body replayed under a fresh delivery id', () => {
     const before = h.fake.snapshot().length;
     expect((await h.handler(replay)).statusCode).toBe(200);
     expect(h.metrics.totals.get('duplicates')).toBe(1);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
     expect(await rows(h)).toHaveLength(1);
     expect(h.fake.peek('DELIVERY#11111111-2222-4333-8444-555555555555', 'META')).toBeUndefined();
     expect(h.fake.snapshot()).toHaveLength(before);
@@ -354,7 +372,7 @@ describe('a signed body replayed under a fresh delivery id', () => {
     expect((await h.handler(event)).statusCode).toBe(500);
     vi.restoreAllMocks();
     expect((await h.handler(event)).statusCode).toBe(200);
-    expect(await xp(h)).toBe(90);
+    expect(await xp(h)).toBe(71);
   });
 
   it('lets a body through again when its delivery id turned out to belong to something else', async () => {

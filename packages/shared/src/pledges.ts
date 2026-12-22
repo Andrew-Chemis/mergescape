@@ -76,7 +76,7 @@ export interface PledgeDefinition {
 
 /**
  * A merge that scores at full value: into the default branch (not halved) and not a solo kill (not halved).
- * Strike and Tidy count only these, so a self-merged 1-line PR into a scratch branch earns no progress.
+ * Strike counts only these, so a self-merged 1-line PR into a scratch branch earns no progress.
  */
 const isFullValueMerge = (merge: MergeFacts | null): merge is MergeFacts =>
   merge !== null && merge.defaultBranch && !merge.soloKill;
@@ -152,9 +152,11 @@ export const PLEDGES: readonly PledgeDefinition[] = [
     id: 'tidy',
     name: 'Tidy',
     upgraded: false,
-    description: `Merge ${PLEDGE_RULES.tidy.merges} PRs each under ${PLEDGE_RULES.tidy.maxLoc} lines that score in full (default branch, not a solo merge): +${PLEDGE_RULES.tidy.bonusPoints} points on the last.`,
+    description: `Merge ${PLEDGE_RULES.tidy.merges} PRs each under ${PLEDGE_RULES.tidy.maxLoc} lines into the default branch: +${PLEDGE_RULES.tidy.bonusPoints} points on the last. Solo merges count, but the bonus is halved if the last one is solo.`,
     goal: PLEDGE_RULES.tidy.merges,
-    counts: (ctx) => isFullValueMerge(ctx.merge) && mergeUnder(ctx.merge, PLEDGE_RULES.tidy.maxLoc),
+    // Solo merges count (the halving of a solo completion is the price), but not scratch branches.
+    counts: (ctx) =>
+      ctx.merge?.defaultBranch === true && mergeUnder(ctx.merge, PLEDGE_RULES.tidy.maxLoc),
     bonusPoints: PLEDGE_RULES.tidy.bonusPoints,
     completionMultiplier: 1,
     powerBonus: 0,
