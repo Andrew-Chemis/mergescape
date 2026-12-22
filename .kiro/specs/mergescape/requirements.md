@@ -6,7 +6,7 @@ Mergescape is a browser idle RPG in which a character gains experience only from
 
 Companion documents in this folder: `game-design.md` (pillars, kinds of fun, loops, Expeditions, Forge, Feats; wins on any conflict), `design.md` (architecture, data model, game rules in full), `research.md` (sources, benchmarks, pacing simulation, decisions), `tasks.md` (implementation plan).
 
-Out of scope for this spec: leaderboards, guilds, notifications or email, mobile apps, backfill of history, issue-comment scoring, any write access to GitHub, any real-money purchase.
+Out of scope for this spec: leaderboards, guilds, notifications or email to players (the operator's alert e-mail is in scope, Requirement 12), mobile apps, backfill of history, issue-comment scoring, any write access to GitHub, any real-money purchase.
 
 Glossary: **Points** base score of an event · **Power** multiplier from Charms and Pledges · **Zone** level-based multiplier `(L+1)^1.25` · **Work** an event's XP before Zone, `round(Points × Power)` · **Charm** persistent passive (Balatro Joker analogue) · **Pledge** weekly contract card · **Mogul** parody boss · **Renown** lifetime Mogul kills · **Run** one calendar week, Monday 00:00 UTC.
 
@@ -27,6 +27,10 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 5. WHEN a delivery with an already-seen `X-GitHub-Delivery` id arrives THEN the ingest service SHALL respond 200 and SHALL produce no new state change.
 6. THE ingest service SHALL expire dedupe records after 7 days.
 7. WHEN an `installation` or `installation_repositories` event arrives THEN the ingest service SHALL upsert the installation's account id and repository ids, and on `installation.deleted` SHALL remove that mapping.
+8. GitHub does not retry a failed delivery, so a scheduled job in the `api` service SHALL run hourly: it SHALL list the App's webhook deliveries of the past 66 hours (authenticated as the App with a JWT signed with its private key, never with a user's token) and SHALL ask GitHub to redeliver each GUID that has no successful (2xx) attempt in that window, whose latest attempt failed with no response, 429 or a 5xx status, is older than 5 minutes and has fewer than 5 attempts. IF the status is any other 4xx THEN it SHALL NOT retry, and unless it is 413 it SHALL count the delivery as abandoned. It SHALL ask for at most 20 redeliveries per run, one after another, and a failed request SHALL NOT stop the rest of the run; the run SHALL then fail so that the failure is alarmed.
+9. IF the read of the delivery list stops before the 66 hours are covered THEN a GUID whose first attempt was not read SHALL be left alone, because a success of it may be on a page that was not read.
+10. WHEN a delivery has failed five times THEN the job SHALL count it once as abandoned (`redelivery_abandoned`), and SHALL count each redelivery it asked for (`redelivered`). The job SHALL read delivery metadata only (id, GUID, time, status), never a payload, and SHALL log event names and counts only.
+11. A redelivery keeps the GUID and the body, so the dedupe of criteria 5 and 6 (on the GUID and on the SHA-256 of the signed body) SHALL make a delivery that timed out part way through processing complete once, and never score twice.
 
 ### Requirement 2: Player identity and attribution
 
@@ -172,13 +176,16 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 
 #### Acceptance Criteria
 
-1. THE infrastructure SHALL be one CDK stack (TypeScript, synthesised to one CloudFormation template) containing: `ingest` Lambda with Function URL, `api` Lambda with Function URL, CloudFront distribution for the badge path, one DynamoDB table in provisioned mode at 5 RCU / 5 WCU with TTL and one GSI on login, SSM SecureString parameters for the App private key, webhook secret, OAuth client secret and JWT key, an EventBridge rule at Monday 00:05 UTC invoking rollover, log groups with 14-day retention, and AWS Budget alarms at $1 and $10.
+1. THE infrastructure SHALL be one CDK stack (TypeScript, synthesised to one CloudFormation template) containing: `ingest` Lambda with Function URL, `api` Lambda with Function URL, CloudFront distribution for the badge path, one DynamoDB table in provisioned mode at 5 RCU / 5 WCU with TTL, one GSI on login and point-in-time recovery with a 35-day window, SSM SecureString parameters for the App private key, webhook secret, OAuth client id and secret and JWT key, an EventBridge rule at Monday 00:05 UTC invoking rollover and one every hour invoking the webhook redelivery (Requirement 1.8), log groups with 14-day retention, an SNS topic with an e-mail subscription to the operator and CloudWatch alarms on it (criterion 8), and AWS Budget alarms at $1 and $10.
 2. THE `ingest` role SHALL be limited to PutItem, GetItem, UpdateItem and Query on the table plus SSM GetParameter and CloudWatch Logs; THE `api` role SHALL additionally have DeleteItem, BatchWriteItem, and Scan restricted to the GSI1 index ARN (for the weekly rollover).
 3. THE Function URL for `api` SHALL allow CORS only from the GitHub Pages origin and the handler SHALL re-check `Origin`.
 4. THE Lambdas SHALL have reserved concurrency of 40 (`ingest`) and 5 (`api`), so that one review with 30 inline comments (31 webhook deliveries at once) is not throttled by the function's own limit.
 5. THE JWT key SHALL be read from SSM at cold start and re-read every 15 minutes so rotation needs no redeploy.
 6. THE client SHALL be deployed to GitHub Pages by GitHub Actions with a CSP of `default-src 'self'; connect-src {api-origin}; img-src 'self' data:; font-src https://fonts.gstatic.com; style-src 'self' https://fonts.googleapis.com`.
 7. THE deployment SHALL use GitHub Actions OIDC to AWS with no long-lived AWS keys in the repository.
+8. THE operator SHALL learn by e-mail when the game breaks: the stack SHALL have at most 10 CloudWatch alarms (the always-free allowance), on the Function URL `Url5xxCount`, `Errors` and `Throttles` of each of `ingest` and `api` (the handlers catch their errors and answer 500, so `Errors` alone misses them), the table's write throttle events, `redelivery_abandoned`, and a redelivery schedule that has stopped running. Missing data SHALL NOT count as breaching, except for the schedule alarm, whose silence is the failure. A 5xx, error or throttle of `ingest` SHALL alarm only when it repeats in a second hour, because the redelivery heals the first; a failed scheduled run of `api` and an abandoned delivery SHALL alarm at once. The topic's policy SHALL let only this account's alarms publish and SHALL require TLS, and it SHALL NOT use a customer-managed key. Each alarm's description SHALL say in plain words what broke and what to look at.
+9. THE table SHALL be restorable to any second of the past 35 days, to a new table, and the infrastructure README SHALL document the restore.
+10. AFTER every deploy, a final workflow job SHALL fail the run unless: the site answers 200 with the expected title; `GET /auth/login` redirects to GitHub's authorize page with a `client_id`; an unauthenticated `GET /me` answers 401; an unsigned `POST` to the ingest URL answers 401; and a badge on the badge domain answers 200 with an SVG. It SHALL retry with a backoff, print names and statuses only, take every address from a stack output or a repository variable, and need no AWS credentials or secret.
 
 ### Requirement 13: Export and deletion
 

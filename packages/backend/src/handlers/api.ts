@@ -37,7 +37,8 @@
  * game error is a 409 with its code; bad input is a 400.
  * The two auth routes are browser navigations, which carry no `Origin` header the page controls, so they
  * are exempt from the Origin check (Requirement 12.3). Everything else must come from the Pages origin.
- * The same Lambda also receives the weekly EventBridge input `{"action":"rollover"}` (see `rollover.ts`).
+ * The same Lambda also receives two EventBridge inputs: `{"action":"rollover"}` weekly (see `rollover.ts`) and
+ * `{"action":"redeliver"}` hourly (see `redeliver.ts`).
  */
 import { randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
@@ -79,6 +80,9 @@ import {
   verifyState,
 } from '../oauth-state';
 import { getRuntime } from '../runtime';
+import { createEmfMetrics } from '../metrics';
+import { isRedeliverEvent, runRedelivery } from '../redeliver';
+import type { RedeliverEvent, RedeliverResult } from '../redeliver';
 import { isRolloverEvent, runRollover } from '../rollover';
 import type { RolloverEvent, RolloverResult } from '../rollover';
 import { mutate } from '../mutations';
@@ -826,10 +830,20 @@ export function createApiHandler(
 
 let defaultHandler: ((event: FunctionUrlEvent) => Promise<FunctionUrlResult>) | undefined;
 
-/** Lambda entry point (the `api` function of the CDK stack): HTTP requests and the weekly schedule. */
+/** Lambda entry point (the `api` function of the CDK stack): HTTP requests and the two schedules. */
 export const handler = (
-  event: FunctionUrlEvent | RolloverEvent,
-): Promise<FunctionUrlResult | RolloverResult> => {
+  event: FunctionUrlEvent | RolloverEvent | RedeliverEvent,
+): Promise<FunctionUrlResult | RolloverResult | RedeliverResult> => {
+  if (isRedeliverEvent(event)) {
+    const runtime = getRuntime();
+    return runRedelivery({
+      secrets: runtime.secrets,
+      metrics: createEmfMetrics('api'),
+      log: runtime.log,
+      fetch: (input, init) => fetch(input, init),
+      now: Date.now,
+    });
+  }
   if (isRolloverEvent(event)) {
     const runtime = getRuntime();
     return runRollover({

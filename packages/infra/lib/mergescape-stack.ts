@@ -1,7 +1,8 @@
 /**
  * The whole AWS side of Mergescape as one CDK stack (Requirement 12): the ingest and api Lambdas behind
- * Function URLs, one provisioned DynamoDB table, a CloudFront distribution for the badge path, the weekly
- * rollover schedule and two cost budgets. It is the CDK form of the SAM template it replaced (task 25), with
+ * Function URLs, one provisioned DynamoDB table with point-in-time recovery, a CloudFront distribution for the
+ * badge path, the weekly rollover and hourly redelivery schedules, an alert topic with nine alarms and two cost
+ * budgets. It is the CDK form of the SAM template it replaced (task 25), with
  * the same resources and the same IAM.
  */
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,8 @@ import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack } from 'aws-cdk-li
 import type { StackProps } from 'aws-cdk-lib';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as events from 'aws-cdk-lib/aws-events';
@@ -17,6 +20,8 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import type { Construct } from 'constructs';
 import { baseNameFor } from './settings';
 import type { Settings } from './settings';
@@ -57,6 +62,22 @@ export const API_TABLE_ACTIONS = [
   'dynamodb:BatchWriteItem',
 ] as const;
 
+/** The CloudWatch namespace of the functions' embedded metrics (backend/src/metrics.ts; a test compares). */
+export const METRICS_NAMESPACE = 'Mergescape';
+
+/** How long and how often an alarm looks: `datapointsToAlarm` of the last `evaluationPeriods` periods must breach. */
+interface Timing {
+  readonly period: Duration;
+  readonly evaluationPeriods: number;
+  readonly datapointsToAlarm: number;
+}
+
+/** The most alarms the stack may have: CloudWatch's always-free allowance is 10 alarm metrics. */
+export const MAX_ALARMS = 10;
+
+/** Days the table can be restored to any second of: the most DynamoDB offers. */
+export const POINT_IN_TIME_RECOVERY_DAYS = 35;
+
 export interface MergescapeStackProps extends StackProps {
   readonly settings: Settings;
 }
@@ -66,6 +87,8 @@ export class MergescapeStack extends Stack {
   readonly ingestFunction: nodejs.NodejsFunction;
   readonly apiFunction: nodejs.NodejsFunction;
   readonly distribution: cloudfront.Distribution;
+  readonly alertTopic: sns.Topic;
+  readonly alarms: cloudwatch.Alarm[] = [];
 
   constructor(scope: Construct, id: string, props: MergescapeStackProps) {
     super(scope, id, props);
@@ -84,6 +107,12 @@ export class MergescapeStack extends Stack {
       partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
       timeToLiveAttribute: 'ttl',
+      // Restore to any second of the last 35 days (see "Restore the table" in the infra README). It bills
+      // by the size of the table, about 0.20 USD per GB-month, which at personal scale is cents.
+      pointInTimeRecoverySpecification: {
+        pointInTimeRecoveryEnabled: true,
+        recoveryPeriodInDays: POINT_IN_TIME_RECOVERY_DAYS,
+      },
       // Player data outlives the stack. Delete the table by hand when decommissioning.
       removalPolicy: RemovalPolicy.RETAIN,
     });
@@ -147,7 +176,8 @@ export class MergescapeStack extends Stack {
     });
     this.apiFunction = new nodejs.NodejsFunction(this, 'ApiFunction', {
       ...functionBase('Api', 'api'),
-      description: 'OAuth callback, JWT-protected game API, badge SVG and the weekly rollover.',
+      description:
+        'OAuth callback, JWT-protected game API, badge SVG, the weekly rollover and the hourly redelivery.',
       // The Monday rollover walks every profile in this function, so it gets a longer limit than the
       // 10 s of the request paths.
       timeout: Duration.seconds(60),
@@ -242,6 +272,24 @@ export class MergescapeStack extends Stack {
     });
 
     // ---------------------------------------------------------------------------------------------
+    // Hourly redelivery of failed webhook deliveries. GitHub never retries one itself, so a delivery that
+    // ingest missed is lost without this. The api function lists the App's recent deliveries and asks GitHub
+    // to redeliver the ones that failed for a reason a retry can fix (backend/src/redeliver.ts).
+    // ---------------------------------------------------------------------------------------------
+    // A failed run is retried twice by Lambda's asynchronous invocation (about 1 and 2 minutes later, the
+    // defaults). That is harmless here: the retry finds the first run's redeliveries too young to repeat.
+    const redeliverRule = new events.Rule(this, 'RedeliverRule', {
+      description: 'Hourly redelivery of failed GitHub webhook deliveries',
+      schedule: events.Schedule.rate(Duration.hours(1)),
+      enabled: true,
+      targets: [
+        new targets.LambdaFunction(this.apiFunction, {
+          event: events.RuleTargetInput.fromObject({ action: 'redeliver' }),
+        }),
+      ],
+    });
+
+    // ---------------------------------------------------------------------------------------------
     // CloudFront in front of the api Function URL, for /badge/* only (Requirement 11.2)
     // ---------------------------------------------------------------------------------------------
     const badgeCachePolicy = new cloudfront.CachePolicy(this, 'BadgeCachePolicy', {
@@ -325,6 +373,215 @@ export class MergescapeStack extends Stack {
         ],
       });
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // Alerts: an SNS topic that e-mails `alertEmail`, and nine alarms on it (at most MAX_ALARMS, the
+    // always-free allowance). AWS sends a confirmation e-mail that must be clicked before any alert arrives.
+    // ---------------------------------------------------------------------------------------------
+    // No customer-managed key (about 1 USD a month), and the AWS managed key cannot be used here at all:
+    // CloudWatch alarms cannot publish to a topic that is encrypted with it. The messages hold an alarm's name
+    // and description and a count, never player data.
+    this.alertTopic = new sns.Topic(this, 'AlertTopic', {
+      topicName: `${name}-alerts`,
+      displayName: `Mergescape ${stage} alerts`,
+      // Refuses a publish that is not over TLS.
+      enforceSSL: true,
+    });
+    // Only this account's alarms may publish. The condition pair is the one the CloudWatch docs prescribe
+    // against the confused-deputy problem.
+    this.alertTopic.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: 'AllowAlarmsOfThisAccount',
+        actions: ['sns:Publish'],
+        principals: [new iam.ServicePrincipal('cloudwatch.amazonaws.com')],
+        resources: [this.alertTopic.topicArn],
+        conditions: {
+          StringEquals: { 'aws:SourceAccount': this.account },
+          ArnLike: {
+            'aws:SourceArn': this.formatArn({
+              service: 'cloudwatch',
+              resource: 'alarm',
+              resourceName: '*',
+              arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+            }),
+          },
+        },
+      }),
+    );
+    this.alertTopic.addSubscription(new subscriptions.EmailSubscription(alertEmail));
+    const alertAction = new cloudwatchActions.SnsAction(this.alertTopic);
+
+    const alarm = (
+      id: string,
+      name: string,
+      props: {
+        /** Plain words: what broke, and where to look. It is the body of the e-mail. */
+        description: string;
+        metric: cloudwatch.IMetric;
+        threshold: number;
+        timing: Timing;
+        /** The default is at or above the threshold. */
+        comparison?: cloudwatch.ComparisonOperator;
+        /** The default is not breaching: a quiet metric is a healthy one. */
+        treatMissingData?: cloudwatch.TreatMissingData;
+      },
+    ): cloudwatch.Alarm => {
+      const created = new cloudwatch.Alarm(this, id, {
+        alarmName: `mergescape-${stage}-${name}`,
+        alarmDescription: props.description,
+        metric: props.metric,
+        threshold: props.threshold,
+        comparisonOperator:
+          props.comparison ?? cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: props.timing.evaluationPeriods,
+        datapointsToAlarm: props.timing.datapointsToAlarm,
+        treatMissingData: props.treatMissingData ?? cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+      created.addAlarmAction(alertAction);
+      this.alarms.push(created);
+      return created;
+    };
+
+    const sum = (metric: cloudwatch.Metric, period: Duration): cloudwatch.Metric =>
+      metric.with({ statistic: 'Sum', period });
+    const logGroupOf = (fn: 'ingest' | 'api'): string => `/aws/lambda/mergescape-${stage}-${fn}`;
+
+    // A failed webhook delivery is redelivered within the hour (the schedule above), so ingest alarms wait
+    // for a second hour with the same failure: that is a delivery that failed again on its redelivery, not
+    // a blip that the redelivery has already healed.
+    const ingestFailing: Timing = {
+      period: Duration.hours(1),
+      evaluationPeriods: 2,
+      datapointsToAlarm: 2,
+    };
+    // The api has nothing to heal a failed request, but one stray 5xx is not an outage.
+    const apiFailing: Timing = {
+      period: Duration.minutes(15),
+      evaluationPeriods: 1,
+      datapointsToAlarm: 1,
+    };
+    // Things that must be seen at once.
+    const atOnce: Timing = {
+      period: Duration.minutes(5),
+      evaluationPeriods: 1,
+      datapointsToAlarm: 1,
+    };
+
+    // Both handlers catch what they throw and answer 500, so the Lambda `Errors` metric does not see those
+    // requests. The Function URL's own `Url5xxCount` does.
+    alarm('Ingest5xxAlarm', 'ingest-5xx', {
+      description:
+        'Webhooks are failing: the ingest function answered 5xx in two hours running, so GitHub deliveries ' +
+        `are being lost or are failing again on redelivery. Look at the error lines in ${logGroupOf('ingest')}.`,
+      metric: sum(this.ingestFunction.metric('Url5xxCount'), ingestFailing.period),
+      threshold: 1,
+      timing: ingestFailing,
+    });
+    alarm('IngestErrorsAlarm', 'ingest-errors', {
+      description:
+        'The ingest function crashed or timed out in two hours running (the handler itself answers 500 ' +
+        `for what it catches). Look at ${logGroupOf('ingest')} for a timeout or out-of-memory report.`,
+      metric: sum(this.ingestFunction.metricErrors(), ingestFailing.period),
+      threshold: 1,
+      timing: ingestFailing,
+    });
+    alarm('IngestThrottlesAlarm', 'ingest-throttles', {
+      description:
+        'Webhooks are being turned away: the ingest function was throttled in two hours running, so GitHub ' +
+        'got 429 for deliveries. Check the account concurrency quota and the reserved concurrency of the ' +
+        'ingest function (the RESERVED_CONCURRENCY setting).',
+      metric: sum(this.ingestFunction.metricThrottles(), ingestFailing.period),
+      threshold: 1,
+      timing: ingestFailing,
+    });
+    alarm('Api5xxAlarm', 'api-5xx', {
+      description:
+        'The game is failing: the api function answered 5xx three times or more in 15 minutes, so players ' +
+        `see errors. Look at the error lines in ${logGroupOf('api')}.`,
+      metric: sum(this.apiFunction.metric('Url5xxCount'), apiFailing.period),
+      threshold: 3,
+      timing: apiFailing,
+    });
+    // An Errors datapoint here is a crash or timeout, or a scheduled run that threw: a week that failed to roll
+    // over for some player, or a redelivery run that could not list or redeliver. Lambda retries such a run
+    // twice (the Errors metric counts each try), and the next hourly run starts again anyway.
+    alarm('ApiErrorsAlarm', 'api-errors', {
+      description:
+        'The api function failed: a crash or timeout, or a scheduled run that threw (the Monday rollover, ' +
+        `or the hourly redelivery of webhooks). Look at ${logGroupOf('api')} for rollover.failed or redeliver.failed.`,
+      metric: sum(this.apiFunction.metricErrors(), atOnce.period),
+      threshold: 1,
+      timing: atOnce,
+    });
+    alarm('ApiThrottlesAlarm', 'api-throttles', {
+      description:
+        'The api function was throttled five times or more in 15 minutes, so players got 429. Check the ' +
+        'account concurrency quota and the reserved concurrency of the api function.',
+      metric: sum(this.apiFunction.metricThrottles(), apiFailing.period),
+      threshold: 5,
+      timing: apiFailing,
+    });
+    // WriteThrottleEvents has the table name as its only dimension, so one alarm covers every operation (the
+    // ThrottledRequests metric needs one per operation). Reads on a 5 unit table throttle too, but the api
+    // alarms above show what that does to players.
+    alarm('TableWriteThrottlesAlarm', 'table-write-throttles', {
+      description:
+        'The DynamoDB table is throttling writes: 20 or more throttled writes in each of two hours running. ' +
+        "The functions retry, but the table is short of write capacity. Look at the table's write capacity " +
+        'and throttle graphs; raise the provisioned write units (they are free up to 25 in total).',
+      metric: sum(
+        new cloudwatch.Metric({
+          namespace: 'AWS/DynamoDB',
+          metricName: 'WriteThrottleEvents',
+          dimensionsMap: { TableName: this.table.tableName },
+        }),
+        ingestFailing.period,
+      ),
+      threshold: 20,
+      timing: ingestFailing,
+    });
+    // The redelivery counts a delivery as abandoned once, in the run after its fifth attempt, so this alarm
+    // ends by itself and the next abandoned delivery alerts again.
+    alarm('RedeliveryAbandonedAlarm', 'redelivery-abandoned', {
+      description:
+        'A GitHub webhook delivery failed five times, or was refused, and will not be tried again, so that ' +
+        "activity is lost to the game. Look at the App's Advanced tab, Recent Deliveries, for its status. A " +
+        '401 means the webhook secret in Parameter Store does not match the App.',
+      metric: sum(
+        new cloudwatch.Metric({
+          namespace: METRICS_NAMESPACE,
+          metricName: 'redelivery_abandoned',
+          dimensionsMap: { Service: 'api' },
+        }),
+        Duration.hours(1),
+      ),
+      threshold: 1,
+      timing: { period: Duration.hours(1), evaluationPeriods: 1, datapointsToAlarm: 1 },
+    });
+    // The one alarm where silence is the failure. The rule's Invocations metric only exists while it fires, so
+    // three hours without it mean the rule is gone, disabled or not reaching the function. The data is missing
+    // rather than breaching, so a new stack does not alarm before the first run; the alarm goes to
+    // INSUFFICIENT_DATA, which also sends the e-mail.
+    const missingSchedule = alarm('RedeliveryScheduleMissingAlarm', 'redelivery-schedule-missing', {
+      description:
+        'The hourly redelivery has not run for three hours, so failed GitHub webhook deliveries are not being ' +
+        'retried. Check that the EventBridge rule for redelivery exists and is enabled, and that it can ' +
+        'invoke the api function.',
+      metric: sum(
+        new cloudwatch.Metric({
+          namespace: 'AWS/Events',
+          metricName: 'Invocations',
+          dimensionsMap: { RuleName: redeliverRule.ruleName },
+        }),
+        Duration.hours(1),
+      ),
+      // The count is at least 1 in every hour in which the rule fires.
+      comparison: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      threshold: 1,
+      timing: { period: Duration.hours(1), evaluationPeriods: 3, datapointsToAlarm: 3 },
+      treatMissingData: cloudwatch.TreatMissingData.MISSING,
+    });
+    missingSchedule.addInsufficientDataAction(alertAction);
 
     // ---------------------------------------------------------------------------------------------
     // Outputs

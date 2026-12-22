@@ -22,6 +22,7 @@ function job(name: string): string {
 
 const stack = job('stack');
 const pages = job('pages');
+const verify = job('verify');
 
 describe('deploy.yml, the stack job', () => {
   it('lives at the path the landing zone trusts and runs after CI completes on main, or by hand', () => {
@@ -123,5 +124,54 @@ describe('deploy.yml, the pages job', () => {
     expect(pages).toContain('needs: stack');
     expect(pages).toContain('VITE_API_ORIGIN: ${{ needs.stack.outputs.api_origin }}');
     expect(pages).toContain('name: github-pages');
+  });
+});
+
+describe('deploy.yml, the pages job (the client build)', () => {
+  it('gives the client the badge origin, built from the BadgeDomain stack output', () => {
+    expect(stack).toContain('badge_domain: ${{ steps.outputs.outputs.badge_domain }}');
+    expect(pages).toContain('VITE_BADGE_ORIGIN: https://${{ needs.stack.outputs.badge_domain }}');
+  });
+
+  it('hands the published address on as a job output', () => {
+    expect(pages).toContain('page_url: ${{ steps.deployment.outputs.page_url }}');
+  });
+});
+
+describe('deploy.yml, the verify job (F-61)', () => {
+  it('runs last, after the stack and the Pages publish, and only when both worked', () => {
+    expect(verify).toContain('needs: [stack, pages]');
+    // A job that is not given `if` runs only when everything it needs succeeded.
+    expect(verify).not.toMatch(/^\s+if:/m);
+    expect(deploy.indexOf('\n  verify:\n')).toBeGreaterThan(deploy.indexOf('\n  pages:\n'));
+  });
+
+  it('takes every address from a job output or a repository variable, and hard-codes none', () => {
+    for (const line of [
+      'SITE_URL: ${{ needs.pages.outputs.page_url }}',
+      'API_ORIGIN: ${{ needs.stack.outputs.api_origin }}',
+      'INGEST_URL: ${{ needs.stack.outputs.ingest_url }}',
+      'BADGE_ORIGIN: https://${{ needs.stack.outputs.badge_domain }}',
+      'PAGES_ORIGIN: ${{ vars.PAGES_ORIGIN }}',
+    ]) {
+      expect(verify, line).toContain(line);
+    }
+    expect(verify).not.toMatch(/mergescape\.dev|github\.io|lambda-url|cloudfront\.net/);
+  });
+
+  it('lowercases the Pages origin, which the api compares byte for byte with the Origin header', () => {
+    expect(verify).toContain('PAGES_ORIGIN="${PAGES_ORIGIN,,}"');
+  });
+
+  it('runs the dependency-free script with plain node, needing no install, no AWS credentials and no secret', () => {
+    expect(verify).toContain('node packages/infra/scripts/verify-deploy.mjs');
+    expect(verify).not.toMatch(/pnpm|aws-actions|id-token|AWS_|secrets\./);
+    expect(verify).toContain('contents: read');
+  });
+
+  it('checks out the commit CI tested', () => {
+    expect(verify).toMatch(
+      /uses: actions\/checkout@v4\n\s+with:\n(?:\s+#.*\n)*\s+ref: \$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}/,
+    );
   });
 });

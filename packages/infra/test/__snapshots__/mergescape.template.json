@@ -37,6 +37,10 @@
           { "AttributeName": "PK", "KeyType": "HASH" },
           { "AttributeName": "SK", "KeyType": "RANGE" }
         ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true,
+          "RecoveryPeriodInDays": 35
+        },
         "ProvisionedThroughput": { "ReadCapacityUnits": 5, "WriteCapacityUnits": 5 },
         "TableName": "mergescape",
         "TimeToLiveSpecification": { "AttributeName": "ttl", "Enabled": true }
@@ -267,7 +271,7 @@
           "S3Bucket": "cdk-hnb659fds-assets-123456789012-us-east-1",
           "S3Key": "<asset-hash>.zip"
         },
-        "Description": "OAuth callback, JWT-protected game API, badge SVG and the weekly rollover.",
+        "Description": "OAuth callback, JWT-protected game API, badge SVG, the weekly rollover and the hourly redelivery.",
         "Environment": {
           "Variables": {
             "TABLE_NAME": { "Ref": "TableCD117FA1" },
@@ -341,6 +345,30 @@
         "FunctionName": { "Fn::GetAtt": ["ApiFunctionCE271BD4", "Arn"] },
         "Principal": "events.amazonaws.com",
         "SourceArn": { "Fn::GetAtt": ["RolloverRule9D50DD46", "Arn"] }
+      }
+    },
+    "RedeliverRuleCCA1E3C5": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Description": "Hourly redelivery of failed GitHub webhook deliveries",
+        "ScheduleExpression": "rate(1 hour)",
+        "State": "ENABLED",
+        "Targets": [
+          {
+            "Arn": { "Fn::GetAtt": ["ApiFunctionCE271BD4", "Arn"] },
+            "Id": "Target0",
+            "Input": "{\"action\":\"redeliver\"}"
+          }
+        ]
+      }
+    },
+    "RedeliverRuleAllowEventRuleMergescapeApiFunction07E34D079F428930": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": { "Fn::GetAtt": ["ApiFunctionCE271BD4", "Arn"] },
+        "Principal": "events.amazonaws.com",
+        "SourceArn": { "Fn::GetAtt": ["RedeliverRuleCCA1E3C5", "Arn"] }
       }
     },
     "BadgeCachePolicy18AAA6A1": {
@@ -473,6 +501,211 @@
             "Subscribers": [{ "Address": "octocat@example.org", "SubscriptionType": "EMAIL" }]
           }
         ]
+      }
+    },
+    "AlertTopic2720D535": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": { "DisplayName": "Mergescape prod alerts", "TopicName": "mergescape-alerts" }
+    },
+    "AlertTopicPolicy3376BC02": {
+      "Type": "AWS::SNS::TopicPolicy",
+      "Properties": {
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sns:Publish",
+              "Condition": { "Bool": { "aws:SecureTransport": "false" } },
+              "Effect": "Deny",
+              "Principal": "*",
+              "Resource": { "Ref": "AlertTopic2720D535" },
+              "Sid": "AllowPublishThroughSSLOnly"
+            },
+            {
+              "Action": "sns:Publish",
+              "Condition": {
+                "StringEquals": { "aws:SourceAccount": "123456789012" },
+                "ArnLike": { "aws:SourceArn": "arn:aws:cloudwatch:us-east-1:123456789012:alarm:*" }
+              },
+              "Effect": "Allow",
+              "Principal": { "Service": "cloudwatch.amazonaws.com" },
+              "Resource": { "Ref": "AlertTopic2720D535" },
+              "Sid": "AllowAlarmsOfThisAccount"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "Topics": [{ "Ref": "AlertTopic2720D535" }]
+      }
+    },
+    "AlertTopicoctocatexampleorg24B29881": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "Endpoint": "octocat@example.org",
+        "Protocol": "email",
+        "TopicArn": { "Ref": "AlertTopic2720D535" }
+      }
+    },
+    "Ingest5xxAlarm27C8EAFE": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "Webhooks are failing: the ingest function answered 5xx in two hours running, so GitHub deliveries are being lost or are failing again on redelivery. Look at the error lines in /aws/lambda/mergescape-prod-ingest.",
+        "AlarmName": "mergescape-prod-ingest-5xx",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 2,
+        "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "IngestFunction4B2F2EB2" } }],
+        "EvaluationPeriods": 2,
+        "MetricName": "Url5xxCount",
+        "Namespace": "AWS/Lambda",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "IngestErrorsAlarm406C4623": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "The ingest function crashed or timed out in two hours running (the handler itself answers 500 for what it catches). Look at /aws/lambda/mergescape-prod-ingest for a timeout or out-of-memory report.",
+        "AlarmName": "mergescape-prod-ingest-errors",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 2,
+        "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "IngestFunction4B2F2EB2" } }],
+        "EvaluationPeriods": 2,
+        "MetricName": "Errors",
+        "Namespace": "AWS/Lambda",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "IngestThrottlesAlarm2EB73F30": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "Webhooks are being turned away: the ingest function was throttled in two hours running, so GitHub got 429 for deliveries. Check the account concurrency quota and the reserved concurrency of the ingest function (the RESERVED_CONCURRENCY setting).",
+        "AlarmName": "mergescape-prod-ingest-throttles",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 2,
+        "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "IngestFunction4B2F2EB2" } }],
+        "EvaluationPeriods": 2,
+        "MetricName": "Throttles",
+        "Namespace": "AWS/Lambda",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "Api5xxAlarm31F257DC": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "The game is failing: the api function answered 5xx three times or more in 15 minutes, so players see errors. Look at the error lines in /aws/lambda/mergescape-prod-api.",
+        "AlarmName": "mergescape-prod-api-5xx",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "ApiFunctionCE271BD4" } }],
+        "EvaluationPeriods": 1,
+        "MetricName": "Url5xxCount",
+        "Namespace": "AWS/Lambda",
+        "Period": 900,
+        "Statistic": "Sum",
+        "Threshold": 3,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "ApiErrorsAlarm77A8953B": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "The api function failed: a crash or timeout, or a scheduled run that threw (the Monday rollover, or the hourly redelivery of webhooks). Look at /aws/lambda/mergescape-prod-api for rollover.failed or redeliver.failed.",
+        "AlarmName": "mergescape-prod-api-errors",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "ApiFunctionCE271BD4" } }],
+        "EvaluationPeriods": 1,
+        "MetricName": "Errors",
+        "Namespace": "AWS/Lambda",
+        "Period": 300,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "ApiThrottlesAlarmEF45997D": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "The api function was throttled five times or more in 15 minutes, so players got 429. Check the account concurrency quota and the reserved concurrency of the api function.",
+        "AlarmName": "mergescape-prod-api-throttles",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [{ "Name": "FunctionName", "Value": { "Ref": "ApiFunctionCE271BD4" } }],
+        "EvaluationPeriods": 1,
+        "MetricName": "Throttles",
+        "Namespace": "AWS/Lambda",
+        "Period": 900,
+        "Statistic": "Sum",
+        "Threshold": 5,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "TableWriteThrottlesAlarm2B045165": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "The DynamoDB table is throttling writes: 20 or more throttled writes in each of two hours running. The functions retry, but the table is short of write capacity. Look at the table's write capacity and throttle graphs; raise the provisioned write units (they are free up to 25 in total).",
+        "AlarmName": "mergescape-prod-table-write-throttles",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 2,
+        "Dimensions": [{ "Name": "TableName", "Value": { "Ref": "TableCD117FA1" } }],
+        "EvaluationPeriods": 2,
+        "MetricName": "WriteThrottleEvents",
+        "Namespace": "AWS/DynamoDB",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Threshold": 20,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "RedeliveryAbandonedAlarm07FE6BC8": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "A GitHub webhook delivery failed five times and will not be tried again, so that activity is lost to the game. Look at the App's Advanced tab, Recent Deliveries, for the failed delivery and its status.",
+        "AlarmName": "mergescape-prod-redelivery-abandoned",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [{ "Name": "Service", "Value": "api" }],
+        "EvaluationPeriods": 1,
+        "MetricName": "redelivery_abandoned",
+        "Namespace": "Mergescape",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "RedeliveryScheduleMissingAlarmE4D69478": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
+        "AlarmDescription": "The hourly redelivery has not run for three hours, so failed GitHub webhook deliveries are not being retried. Check that the EventBridge rule for redelivery exists and is enabled, and that it can invoke the api function.",
+        "AlarmName": "mergescape-prod-redelivery-schedule-missing",
+        "ComparisonOperator": "LessThanThreshold",
+        "DatapointsToAlarm": 3,
+        "Dimensions": [{ "Name": "RuleName", "Value": { "Ref": "RedeliverRuleCCA1E3C5" } }],
+        "EvaluationPeriods": 3,
+        "InsufficientDataActions": [{ "Ref": "AlertTopic2720D535" }],
+        "MetricName": "Invocations",
+        "Namespace": "AWS/Events",
+        "Period": 3600,
+        "Statistic": "Sum",
+        "Threshold": 1,
+        "TreatMissingData": "missing"
       }
     }
   },
