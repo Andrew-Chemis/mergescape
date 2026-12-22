@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { forbidNetwork, named, NOW, renderApp, textOf } from '../test/helpers';
+import { uniqueDefinition, uniquePiece } from '@mergescape/shared';
 import { fixtureMe } from '../lib/fixtures/state';
 
 forbidNetwork();
@@ -201,6 +202,24 @@ describe('the hero look (Requirement 16.4)', () => {
     const base = fixtureMe(NOW).gear;
     await renderApp({ me: { gear: { ...base, capeColor: 'azure' } } });
     expect(heroFills(document.querySelector('.scene .hero'))).toContain('#3a78d8');
+  });
+
+  it('holds the weapon, shows the trinket and the pet, and names them on Town and Character', async () => {
+    const fernblade = uniquePiece(uniqueDefinition('fernblade')!, 'fb');
+    const base = fixtureMe(NOW).gear.equipped;
+    await renderApp({
+      me: { gear: { equipped: { ...base, weapon: fernblade }, setBonus: 0, capeColor: null } },
+    });
+    const town = document.querySelector('.scene .hero') as Element;
+    // The Fernblade's green, and the Goblin Runt beside: a canvas 24 pixels wide.
+    expect(heroFills(town)).toContain('#5fae46');
+    expect(town.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 16');
+    const spoken =
+      'Your character, a Smith: Fernblade, Iron Armour, Iron Cape, Iron Trinket, with a Goblin Runt';
+    expect(screen.getByRole('img', { name: new RegExp(`^${spoken}\\. In `) })).toBeTruthy();
+    window.location.hash = '#/character';
+    await screen.findByRole('heading', { name: 'Character', level: 1 });
+    expect(within(panelOfHero() as HTMLElement).getByRole('img', { name: spoken })).toBeTruthy();
   });
 
   it('has no cape when none is worn, and the level palette when nothing is', async () => {

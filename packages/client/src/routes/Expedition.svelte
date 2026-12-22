@@ -7,7 +7,7 @@
   import LootReveal from '../lib/components/LootReveal.svelte';
   import PackOpen from '../lib/components/PackOpen.svelte';
   import Satchel from '../lib/components/Satchel.svelte';
-  import Sprite from '../lib/components/Sprite.svelte';
+  import Hero from '../lib/components/Hero.svelte';
   import { formatCoarse, formatCountdown, formatInt, formatLong } from '../lib/format';
   import type { CollectOutcome, Session } from '../lib/session.svelte';
   import { tickWhile } from '../lib/ticker.svelte';
@@ -146,7 +146,7 @@
       <section class="panel trip away" aria-labelledby="away-heading">
         <h2 id="away-heading">Away at {tripRegion}</h2>
         <div class="row">
-          {#if look}<Sprite name="hero" palette={look.palette} cape={look.cape} scale={4} />{/if}
+          {#if look}<Hero {look} scale={4} />{/if}
           <div class="grow">
             <p class="timer num" role="timer" aria-label="Time until your character is back">
               {formatCountdown(remaining)}
@@ -164,7 +164,7 @@
       <section class="panel trip returned" aria-labelledby="back-heading">
         <h2 id="back-heading">Back from {tripRegion}</h2>
         <div class="row">
-          {#if look}<Sprite name="hero" palette={look.palette} cape={look.cape} scale={4} />{/if}
+          {#if look}<Hero {look} scale={4} />{/if}
           <div class="grow">
             <p>
               Your character is home with something to show for it. Collecting is up to you, and the

@@ -328,7 +328,7 @@ Elites drop gold (25) and a free Charm pack on defeat.
 
 ### 7.2 Your character
 
-A 16×16 pixel sprite in OSRS proportions, drawn at integer scales (Requirement 10.4). Starts in a brown tunic. Visual tiers by character level: 1 Rags → 10 Leather → 30 Iron → 50 Mithril (teal) → 70 Rune (cyan) → 90 Dragon (red) → 99 Trimmed cape. Vocation changes the held item: Smith hammer, Warden shield, Herald scroll, Pilgrim staff.
+A 16×16 pixel sprite in OSRS proportions, drawn at integer scales (Requirement 10.4). Starts in a brown tunic with a plain staff. Visual tiers by character level: 1 Rags → 10 Leather → 30 Iron → 50 Mithril (teal) → 70 Rune (cyan) → 90 Dragon (red) → 99 Trimmed cape; worn gear takes over (below). What you wear is drawn on the character in layers, back to front: the **pet** standing beside (an 8-pixel-wide version of each pet; the canvas is 16 wide, or 24 with a pet), the **body** in the palette of the body piece's tier (or of the highest tier worn, or of the level), the **cape** (dye or natural cloth), a small **trinket** (a charm at the belt, an amulet at the neck, a medallion on the shoulder), the held **weapon** (a dagger, sword or greatsword by tier pair in the tier's colours, and a shape of its own for each named unique weapon) and the **Vocation mark** on the head: a cloth band for the Journeyman, a rust cap with brass goggles for the Smith, a steel helm with a red crest for the Warden, a violet cap with a white plume for the Herald and a wide straw hat for the Pilgrim. The mark sits on the head rows only, so it never covers gear. Unknown pieces and pets draw as plain stand-ins.
 
 ### 7.3 Town (home screen) NPCs
 

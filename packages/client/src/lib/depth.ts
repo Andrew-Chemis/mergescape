@@ -39,8 +39,8 @@ import type {
 } from '@mergescape/shared';
 import { levelFor } from '@mergescape/shared';
 import { formatCoarse, formatDecimal, MATERIAL_LABELS } from './format';
-import { GEAR_TIER_PALETTES, heroPaletteFor } from './sprites';
-import type { HeroPalette } from './sprites';
+import type { HeroLook } from './hero';
+import { GEAR_TIER_PALETTES, gearSheetEntry, gearSpriteId, heroPaletteFor } from './sprites';
 import type {
   ExpeditionStatus,
   ExpeditionView,
@@ -298,30 +298,62 @@ export function pieceDetail(piece: GearPiece): string {
 }
 
 /**
- * How the hero looks (Requirement 16.4): the palette of the highest tier worn (a Monolith Plate looks
- * like Dragon), and the cape colour (the dye when one is chosen, else the cape piece's own tier). With
- * nothing worn the level's tier palette from Requirement 5.4 stands, and with no cape worn there is none.
+ * How the hero looks (Requirement 16.4): the body in the palette of the body piece worn (a Monolith Plate
+ * looks like Dragon), or else of the highest tier among the other pieces worn, or else of the level's tier
+ * (Requirement 5.4); the cape's colour (the dye when one is chosen, else the cape piece's own cloth); the
+ * weapon in hand, the trinket, the pet beside and the Vocation's mark. Pieces the sprite sheet does not
+ * know draw as plain stand-ins, so an item added later never breaks the screen.
  */
-export function heroLook(me: Pick<MeResponse, 'gear' | 'xp'>): {
-  palette: HeroPalette;
-  cape: string | null;
-} {
-  let best = -1;
-  for (const piece of Object.values(me.gear.equipped)) {
-    const tier = pieceLook(piece);
-    if (tier) {
-      best = Math.max(best, GEAR_TIERS.indexOf(tier));
+export function heroLook(
+  me: Pick<MeResponse, 'gear' | 'xp'> & Partial<Pick<MeResponse, 'vocation'>>,
+): HeroLook {
+  const worn = me.gear.equipped;
+  let body = worn.body ? pieceLook(worn.body) : null;
+  if (body === null) {
+    // No body piece: the highest tier of what else is worn. A pet stands beside the hero, it is not worn.
+    let best = -1;
+    for (const [slot, piece] of Object.entries(worn)) {
+      const tier = slot === 'pet' ? null : pieceLook(piece);
+      best = tier ? Math.max(best, GEAR_TIERS.indexOf(tier)) : best;
     }
-  }
-  const top = GEAR_TIERS[best];
-  const palette: HeroPalette = top ?? heroPaletteFor(levelFor(me.xp));
-  const worn = me.gear.equipped.cape;
-  if (!worn) {
-    return { palette, cape: null };
+    body = GEAR_TIERS[best] ?? null;
   }
   const dye = me.gear.capeColor ? CAPE_COLOR_HEX[me.gear.capeColor] : null;
-  const tier = pieceLook(worn) ?? 'leather';
-  return { palette, cape: dye ?? (GEAR_TIER_PALETTES[tier].M as string) };
+  const cloth = worn.cape ? gearSheetEntry(gearSpriteId(worn.cape) ?? '')?.palette['M'] : undefined;
+  return {
+    palette: body ?? heroPaletteFor(levelFor(me.xp)),
+    cape: worn.cape ? (dye ?? cloth ?? (GEAR_TIER_PALETTES.leather.M as string)) : null,
+    weapon: worn.weapon ? gearSpriteId(worn.weapon) : null,
+    trinket: worn.trinket ? gearSpriteId(worn.trinket) : null,
+    pet: worn.pet?.ref ?? null,
+    vocation: me.vocation ?? null,
+  };
+}
+
+/**
+ * What the hero wears, in words, for the accessible name: `Your character, a Smith: Iron Blade, Iron Armour,
+ * crimson cape, Iron Trinket, with a Goblin Runt`. A hero with nothing worn is just `Your character`.
+ */
+export function heroSpoken(
+  me: Pick<MeResponse, 'gear'> & Partial<Pick<MeResponse, 'vocation'>>,
+): string {
+  const { equipped: worn, capeColor } = me.gear;
+  const parts = [worn.weapon, worn.body, worn.cape, worn.trinket].flatMap((piece) =>
+    !piece
+      ? []
+      : piece.slot === 'cape' && capeColor
+        ? [`${CAPE_COLOR_LABELS[capeColor].toLowerCase()} cape`]
+        : [pieceName(piece)],
+  );
+  const pet =
+    (worn.pet && (worn.pet.ref ? petDefinition(worn.pet.ref)?.name : undefined)) || worn.pet?.name;
+  const who = me.vocation ? `Your character, a ${me.vocation}` : 'Your character';
+  return `${who}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}${pet ? `, with ${withArticle(pet)}` : ''}`;
+}
+
+/** `an Owl`, `a Linter Cat`. */
+function withArticle(name: string): string {
+  return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 }
 
 // ---------------------------------------------------------------------------------------------

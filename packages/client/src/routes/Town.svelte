@@ -10,7 +10,13 @@
     xpToNext,
   } from '@mergescape/shared';
   import { installUrl } from '../lib/api';
-  import { expeditionLine, heroLook, stationStatusOf, STATION_LABELS } from '../lib/depth';
+  import {
+    expeditionLine,
+    heroLook,
+    heroSpoken,
+    stationStatusOf,
+    STATION_LABELS,
+  } from '../lib/depth';
   import ActBar from '../lib/components/ActBar.svelte';
   import FeatBanner from '../lib/components/FeatBanner.svelte';
   import Frame from '../lib/components/Frame.svelte';
@@ -86,8 +92,8 @@
       monster={hasEvents ? (last?.monster ?? null) : null}
       asleep={installed && !hasEvents}
       line={installed && !hasEvents ? "Merge something. I'll wake up." : undefined}
-      palette={look?.palette}
-      cape={look?.cape ?? null}
+      look={look ?? undefined}
+      who={heroSpoken(me)}
     />
 
     <div class="row panels">

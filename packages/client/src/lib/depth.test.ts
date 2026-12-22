@@ -3,11 +3,13 @@ import {
   RECIPES,
   REGIONS,
   makePiece,
+  petDefinition,
+  petPiece,
   reclaimedPiece,
   uniqueDefinition,
   uniquePiece,
 } from '@mergescape/shared';
-import type { LootItem } from '@mergescape/shared';
+import type { GearPiece, GearTier, LootItem } from '@mergescape/shared';
 import {
   affixCost,
   canPay,
@@ -19,6 +21,7 @@ import {
   forgeViewFrom,
   formatCost,
   heroLook,
+  heroSpoken,
   lootCaption,
   lootKindLabel,
   lootRarity,
@@ -211,29 +214,89 @@ describe('gear words and the hero look', () => {
     expect(pieceDetail({ id: 'y', slot: 'trinket', power: 0.3 })).toBe('+0.3 Power');
   });
 
-  it('draws the hero in the palette of the highest tier worn, with its cape', () => {
-    // A full Iron set and a natural cape: Iron palette, Iron cloth.
-    expect(heroLook(me)).toEqual({ palette: 'iron', cape: '#8e8e8e' });
+  const withGear = (
+    equipped: MeResponse['gear']['equipped'],
+    capeColor: MeResponse['gear']['capeColor'] = null,
+  ) => ({ ...me, gear: { equipped, setBonus: 0, capeColor } }) as MeResponse;
+  const piece = (slot: 'weapon' | 'body' | 'cape' | 'trinket' | 'pet', tier: GearTier) =>
+    makePiece({ id: `${slot}-${tier}`, slot, tier });
+
+  it('draws the whole loadout: body, cape, weapon, trinket, pet and Vocation', () => {
+    expect(heroLook(me)).toEqual({
+      palette: 'iron',
+      cape: '#8e8e8e',
+      weapon: 'weapon-iron',
+      trinket: 'trinket-iron',
+      pet: 'goblin-runt',
+      vocation: 'Smith',
+    });
     // Dyes repaint the cape.
     expect(heroLook({ ...me, gear: { ...me.gear, capeColor: 'azure' } }).cape).toBe('#3a78d8');
-    // The Monolith Plate looks like Dragon whatever its Power tier.
-    const plate = uniquePiece(uniqueDefinition('monolith-plate')!, 'p');
-    expect(
-      heroLook({ ...me, gear: { ...me.gear, equipped: { ...me.gear.equipped, body: plate } } })
-        .palette,
-    ).toBe('dragon');
-    // A Silver piece has a palette of its own.
-    const silver = makePiece({ id: 's', slot: 'weapon', tier: 'silver' });
-    expect(heroLook({ ...me, gear: { ...me.gear, equipped: { weapon: silver } } })).toEqual({
-      palette: 'silver',
-      cape: null,
-    });
   });
 
-  it('falls back to the level palette with nothing worn, and shows no cape', () => {
-    const bare: MeResponse = { ...me, gear: { equipped: {}, setBonus: 0, capeColor: null } };
-    expect(heroLook(bare)).toEqual({ palette: 'iron', cape: null });
-    expect(heroLook({ ...bare, xp: 0 })).toEqual({ palette: 'rags', cape: null });
+  it('takes the body palette from the body piece, even when something else is a higher tier', () => {
+    const look = heroLook(
+      withGear({ body: piece('body', 'leather'), weapon: piece('weapon', 'dragon') }),
+    );
+    expect(look.palette).toBe('leather');
+    expect(look.weapon).toBe('weapon-dragon');
+    // The Monolith Plate looks like Dragon whatever its Power tier.
+    const plate = uniquePiece(uniqueDefinition('monolith-plate')!, 'p');
+    expect(heroLook(withGear({ ...me.gear.equipped, body: plate })).palette).toBe('dragon');
+  });
+
+  it('falls back to the highest tier worn when there is no body piece, and a pet does not count', () => {
+    expect(
+      heroLook(withGear({ weapon: piece('weapon', 'silver'), trinket: piece('trinket', 'iron') })),
+    ).toMatchObject({ palette: 'silver', cape: null, weapon: 'weapon-silver' });
+    expect(heroLook(withGear({ pet: piece('pet', 'dragon') })).palette).toBe('iron');
+    const unknown = { ...piece('weapon', 'iron'), tier: undefined };
+    expect(heroLook(withGear({ weapon: unknown })).palette).toBe('iron');
+  });
+
+  it('paints a unique cape in its own cloth, and a dye over it', () => {
+    const hood = uniquePiece(uniqueDefinition('hermits-hood')!, 'h');
+    expect(heroLook(withGear({ cape: hood })).cape).toBe('#4a5a3a');
+    expect(heroLook(withGear({ cape: hood }, 'violet')).cape).toBe('#8a58e0');
+  });
+
+  it('falls back to the level palette with nothing worn, and shows no cape, weapon, trinket or pet', () => {
+    const bare = withGear({});
+    expect(heroLook(bare)).toEqual({
+      palette: 'iron',
+      cape: null,
+      weapon: null,
+      trinket: null,
+      pet: null,
+      vocation: 'Smith',
+    });
+    expect(heroLook({ ...bare, xp: 0 }).palette).toBe('rags');
+  });
+
+  it('never throws on a piece from the future', () => {
+    const future = { id: 'x', slot: 'weapon', power: 1, tier: 'obsidian' } as unknown as GearPiece;
+    const cape = { id: 'y', slot: 'cape', power: 1, tier: 'obsidian' } as unknown as GearPiece;
+    const look = heroLook(withGear({ weapon: future, cape }));
+    expect(look.cape).toBe('#8c5a2b');
+    expect(look.weapon).toBe('weapon-obsidian');
+  });
+
+  it('says what is worn in words', () => {
+    expect(heroSpoken(me)).toBe(
+      'Your character, a Smith: Iron Blade, Iron Armour, Iron Cape, Iron Trinket, with a Goblin Runt',
+    );
+    expect(heroSpoken({ ...me, gear: { ...me.gear, capeColor: 'verdant' } })).toContain(
+      'Iron Armour, verdant cape, Iron Trinket',
+    );
+    expect(heroSpoken(withGear({ pet: petPiece(petDefinition('owl')!) }))).toBe(
+      'Your character, a Smith, with an Owl',
+    );
+    expect(heroSpoken({ gear: { equipped: {}, setBonus: 0, capeColor: null } })).toBe(
+      'Your character',
+    );
+    // A pet the catalogue does not know is named by its piece.
+    const odd = { id: 'z', slot: 'pet', power: 0, name: 'Moth', ref: 'moth' } as GearPiece;
+    expect(heroSpoken(withGear({ pet: odd }))).toContain('with a Moth');
   });
 });
 

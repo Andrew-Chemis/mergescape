@@ -58,6 +58,17 @@ Why the rules changed: the Boss went from being beaten in about 90% of early wee
 
 The Zone exponent should not change once people have levels.
 
+## What a player wears shows on the character (2026-12-22)
+
+- **One composer, one component.** `heroArt` in `client/src/lib/hero.ts` builds the hero from layers and `Hero.svelte` draws it on Town, Character (header and tier ladder), Expedition, Landing, the Combat Log and the Shop keeper. The old `hero` and `hero-asleep` sprites in the sheet are gone, so there is no second path. `paintLayers` in `sprites.ts` is the one painter for every sprite.
+- **The body takes the body piece's tier.** With no body piece it falls back to the highest tier among the other worn pieces (as before, except that the pet no longer counts: it stands beside the hero now), and with nothing worn to the level's tier. A weapon or cape of a higher tier no longer recolours a lower-tier body.
+- **The hand holds a real weapon.** The three crafted shapes (dagger, sword, greatsword) are drawn for the hand, and so is a shape for each of the six named unique weapons (sprig, pickaxe, plumb on a pole, pen, scalpel, three-bladed axe). Colours come from the same palette as the icon, so a piece is the same colours in the satchel and in the hand. With no weapon the hand keeps the plain staff the hero always had, so a bare hero is pixel for pixel what it was.
+- **Pets are redrawn at 8 pixels** so they stand beside the hero at the hero's own pixel size; the canvas is 24 wide with a pet and 16 without. Nothing else is scaled. The five Feat pets that had no art got one for the same reason.
+- **Vocation marks are on the head, in colours of their own.** design.md used to say the Vocation changes the held item; the hand now belongs to the weapon, so the Vocation is a mark on the head rows and nothing else is drawn there. Journeyman has a mark too (a cloth band), so a player with no Vocation yet is not special-cased; a caller that passes no Vocation, such as the tier ladder, draws none.
+- **Unknown things never throw.** An unknown weapon is a Leather dagger, an unknown trinket a belt charm, an unknown pet a round critter, an unknown Vocation no mark, an unknown tier palette Rags.
+- **The cape takes its colour from the piece.** A dye still wins; without one the cape is the cloth colour of the piece's sprite, so a Hermit's Hood is green-brown instead of Leather brown.
+- **Reclaimed gear's light tone is brighter** (`#9470c8`) so it reads against the dark scenes.
+
 ## Other choices made in task 1
 
 - **TypeScript 5.9, not 7.** `tasks.md` specifies TypeScript 5.x. `typescript-eslint` also only supports TypeScript below 6.1. Revisit when that range widens.

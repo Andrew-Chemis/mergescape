@@ -6,6 +6,8 @@
   import Frame from '../lib/components/Frame.svelte';
   import PackOpen from '../lib/components/PackOpen.svelte';
   import Sprite from '../lib/components/Sprite.svelte';
+  import Hero from '../lib/components/Hero.svelte';
+  import { bareLook } from '../lib/hero';
   import type { ActionResult } from '../lib/errors';
   import { formatInt } from '../lib/format';
   import { ACT_LABELS, PACK_LABELS } from '../lib/names';
@@ -172,7 +174,7 @@
   {#if me}
     <div class="keeper row">
       <div class="who row">
-        <span class="portrait"><Sprite name="hero" palette="leather" scale={3} /></span>
+        <span class="portrait"><Hero look={bareLook('leather')} scale={3} /></span>
         <p class="say">
           "Spend it or save it. Interest pays 1 per {INTEREST.heldPerGold}, cap {interestCap}."
         </p>

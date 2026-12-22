@@ -4,6 +4,7 @@
  */
 import { render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import { bareLook } from '../hero';
 import { TIER_SWAP_MS } from '../motion';
 import Scene from './Scene.svelte';
 import sceneSource from './Scene.svelte?raw';
@@ -64,5 +65,34 @@ describe('Scene: the gear tier swap', () => {
     const motion = css.slice(css.indexOf('@media (prefers-reduced-motion: no-preference)'));
     expect(reduced).toMatch(/\.hero\.swap\s*\{\s*animation: swap-fade/);
     expect(motion).toMatch(/\.hero\.swap\s*\{\s*animation: swap-blink/);
+  });
+});
+
+describe('Scene: what the hero wears', () => {
+  const label = (container: HTMLElement) =>
+    container.querySelector('.cast')?.getAttribute('aria-label');
+  const look = { ...bareLook('iron'), weapon: 'weapon-iron', pet: 'owl' };
+
+  it('draws the look it is given, and names it in the scene', () => {
+    const { container } = render(Scene, {
+      ...props,
+      level: 30,
+      look,
+      who: 'Your character: Iron Blade, with an Owl',
+    });
+    expect(label(container)).toBe('Your character: Iron Blade, with an Owl. In Town.');
+    expect(container.querySelector('.hero svg')?.getAttribute('viewBox')).toBe('0 0 24 16');
+  });
+
+  it('draws the bare hero of the level without one', () => {
+    const { container } = render(Scene, { ...props, level: 30, monster: 'merge-goblin' });
+    expect(label(container)).toBe('Your character. In Town, facing a Merge Goblin.');
+    expect(container.querySelector('.hero svg')?.getAttribute('viewBox')).toBe('0 0 16 16');
+  });
+
+  it('sleeps with its look on', () => {
+    const { container } = render(Scene, { ...props, level: 1, asleep: true, look });
+    expect(label(container)).toBe('Your character. Asleep in Town.');
+    expect(container.querySelector('.hero')?.classList.contains('asleep')).toBe(true);
   });
 });

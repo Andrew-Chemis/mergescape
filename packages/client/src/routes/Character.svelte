@@ -12,9 +12,18 @@
     wornPower,
     xpToNext,
   } from '@mergescape/shared';
-  import { featRewardText, heroLook, pieceDetail, pieceName, SLOT_LABELS } from '../lib/depth';
+  import {
+    featRewardText,
+    heroLook,
+    heroSpoken,
+    pieceDetail,
+    pieceName,
+    SLOT_LABELS,
+  } from '../lib/depth';
   import Frame from '../lib/components/Frame.svelte';
+  import Hero from '../lib/components/Hero.svelte';
   import GearSprite from '../lib/components/GearSprite.svelte';
+  import { bareLook } from '../lib/hero';
   import Meter from '../lib/components/Meter.svelte';
   import Sprite from '../lib/components/Sprite.svelte';
   import { formatDecimal, formatInt } from '../lib/format';
@@ -57,12 +66,7 @@
 <Frame title="Character">
   {#if me}
     <section class="row header" aria-labelledby="who-heading">
-      <Sprite
-        name="hero"
-        palette={look?.palette ?? tier.palette}
-        cape={look?.cape ?? null}
-        scale={5}
-      />
+      <Hero look={look ?? bareLook(tier.palette)} scale={5} label={heroSpoken(me)} />
       <div class="grow">
         <h2 id="who-heading">{me.login} <span class="vocation">&middot; {me.vocation}</span></h2>
         {#if me.titles.length > 0}
@@ -207,7 +211,7 @@
             class:current={entry.tier === tier.tier}
             aria-current={entry.tier === tier.tier ? 'true' : undefined}
           >
-            <Sprite name="hero" palette={paletteForTier(entry.tier)} scale={3} />
+            <Hero look={bareLook(paletteForTier(entry.tier))} scale={3} />
             <b class="num">{entry.level}</b>
             <span>{entry.tier}</span>
             {#if entry.tier === tier.tier}

@@ -160,6 +160,8 @@ Five slots: **Weapon, Body, Cape, Trinket, Pet**. Each piece has a tier, a slot,
 | Rune | Rune | +0.30 | Level 70 |
 | Dragon | Dragon material | +0.40 | Level 90 or Garbage Collector |
 
+What you wear is what the character looks like (design.md section 7.2): the weapon is in the hand, the trinket shows at the belt, neck or shoulder, the pet stands beside, and the Vocation is a small mark on the head. Two players with different builds look different at a glance.
+
 Full set bonus: all five pieces same tier → +0.25. Affixes (one per piece, rolled at the Forge with Flux or found on expedition gear): **Keen** (+0.1 Power on reviews), **Stout** (+0.1 on merges), **Quick** (expeditions 10% shorter), **Lucky** (+5% Charm-pack odds), **Hoarder** (+1 supply per event).
 
 Power budget: Charms up to +4.0 (five slots, realistic), gear up to +2.25 (five Dragon pieces + set), Pledges up to +1.0, Feat gear bonus up to +0.5 (§8). Power cap: **9**. Gear's share is meaningful but Charms stay the headline.
