@@ -6,12 +6,13 @@
  * The races are real ones, made repeatable: every DynamoDB call takes a small random time, and both that
  * latency and the retry jitter come from a seeded generator on fake timers.
  */
+import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import { CAPS, charmDefinition, DAY_MS, makeCharm, mulberry32 } from '@mergescape/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REVIEW_SETTLE_MS } from '../src/ingest';
 import { makeIngestHarness, PLAYERS, START } from './harness';
 import type { Harness } from './harness';
-import { auditSchema } from './support';
+import { auditSchema, TABLE_NAME } from './support';
 import { fixtureDelivery, PR_NUMBER, REPO_ID, REVIEWER_ID } from './webhooks';
 
 afterEach(() => {
@@ -400,6 +401,27 @@ describe('a review processed before its inline comments', () => {
     const h = await duckHarness();
     await inTurn(h, fiveComments());
     expect(await finishesAtOnce(h, submitted(60_001))).toBe(true);
+    await expectFiveComments(h);
+  });
+
+  it('adds up the comments that v1 stored one record each', async () => {
+    const h = await duckHarness();
+    for (let i = 0; i < 5; i += 1) {
+      await h.fake.send(
+        new PutCommand({
+          TableName: TABLE_NAME,
+          Item: {
+            PK: `PR#${REPO_ID}#${PR_NUMBER}`,
+            SK: `INLINE#${REVIEWER_ID}#v1-${i}`,
+            pr_key: `PR#${REPO_ID}#${PR_NUMBER}`,
+            reviewer_id: REVIEWER_ID,
+            reviewer_is_bot: false,
+            inline_comment_count: 1,
+          },
+        }),
+      );
+    }
+    expect((await h.handler(submitted(60_001))).statusCode).toBe(200);
     await expectFiveComments(h);
   });
 
