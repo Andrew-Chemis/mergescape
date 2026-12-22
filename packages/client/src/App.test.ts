@@ -190,7 +190,9 @@ describe('Town', () => {
     expect(screen.getByText('Flaky Marsh · Renown 17')).toBeTruthy();
     expect(BIOMES[2]).toBe('Flaky Marsh');
     expect(
-      screen.getByRole('img', { name: 'Your character in Flaky Marsh, facing a Merge Goblin.' }),
+      screen.getByRole('img', {
+        name: 'Your character, a Smith: Iron Blade, Iron Armour, Iron Cape, Iron Trinket, with a Goblin Runt. In Flaky Marsh, facing a Merge Goblin.',
+      }),
     ).toBeTruthy();
   });
 
@@ -309,7 +311,9 @@ describe('Town empty states (Requirement 10.6)', () => {
   it('wakes up into the sleeping character when the App is installed but nothing has happened', async () => {
     await renderApp({ variant: 'noevents' });
     expect(screen.getByText("Merge something. I'll wake up.")).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Your character is asleep in Town.' })).toBeTruthy();
+    expect(
+      screen.getByRole('img', { name: 'Your character, a Journeyman. Asleep in Town.' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Install the GitHub App' })).toBeNull();
     const kill = screen.getByRole('region', { name: 'Last kill' });
     expect(kill.textContent).toContain('Nothing yet.');

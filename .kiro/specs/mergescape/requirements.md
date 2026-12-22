@@ -84,7 +84,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 1. THE system SHALL derive character level from cumulative XP using the exact 99-row Diablo II table in research.md §2, and SHALL cap level at 99 while continuing to accumulate XP.
 2. THE system SHALL maintain four skills, Smithing, Vigilance, Oratory and Endurance, each with its own XP on the same table, and SHALL report total level as their sum.
 3. WHEN a run rolls over THEN the system SHALL recompute Vocation from skill XP share in this precedence: Smith if Smithing ≥55%, Warden if Vigilance ≥55%, Herald if Oratory ≥35%, Pilgrim if Endurance ≥25%, otherwise Journeyman.
-4. THE client SHALL render gear tier from character level: 1 Rags, 10 Leather, 30 Iron, 50 Mithril, 70 Rune, 90 Dragon, 99 Trimmed.
+4. THE client SHALL render gear tier from character level when no gear is worn: 1 Rags, 10 Leather, 30 Iron, 50 Mithril, 70 Rune, 90 Dragon, 99 Trimmed. Worn gear takes over the body's look (Requirement 16.4).
 
 ### Requirement 6: Weekly run
 
@@ -150,7 +150,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 1. THE client SHALL provide the screens Landing, Town, Shop, Combat Log, Character, Run Map, Bestiary, Expedition, Forge, Feats, Settings, Privacy and Terms, with a left rail at ≥768px and bottom tabs below.
 2. THE Combat Log SHALL render each XP grant as one row (monster sprite, repository shown to the owner only, one-line summary, XP) that expands to the full Points × Power × Zone breakdown from the ScoreResult.
 3. THE client SHALL require no player action for XP progression; the only write operations SHALL be shop purchases, pack picks, Pledge plays, Charm sells, expedition send/collect, Forge job start/collect, gear equip, Feat display selection, the badge visibility setting, export and delete.
-4. THE client SHALL render sprites from 16×16 palette-indexed definitions at integer scales with crisp edges, palette-swapping the hero per gear tier.
+4. THE client SHALL render sprites from 16×16 palette-indexed definitions at integer scales with crisp edges, palette-swapping the hero per gear tier. THE hero SHALL be composed from layers by one function (body, cape, held weapon, trinket, pet, Vocation mark) on a canvas 16 pixels wide, or 24 with a pet, so that every screen draws the same hero.
 5. THE client SHALL use real text for all copy, show visible focus states, honour `prefers-reduced-motion`, and keep body text contrast ≥4.5:1.
 6. WHEN the player has no installations THEN Town SHALL show the install call to action; WHEN the player has installations but no events THEN Town SHALL show the sleeping character with the line "Merge something. I'll wake up."
 7. THE client SHALL render every screen from a fixture state without network access in tests.
@@ -214,7 +214,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 1. THE system SHALL provide five gear slots (Weapon, Body, Cape, Trinket, Pet) with tiers and Power contributions per game-design.md §7.1, a full-set bonus of +0.25, and one optional affix per piece from Keen, Stout, Quick, Lucky, Hoarder.
 2. THE system SHALL provide three Town stations (Forge, Loom, Scriptorium) that each run one job at a time with the durations and inputs in game-design.md §7.2; finished jobs SHALL wait for collection without loss.
 3. THE Scriptorium SHALL apply affixes using Flux and SHALL name Reclaimed uniques with a generated "former owner" string drawn from a curated list, never from real GitHub logins.
-4. WHEN gear is equipped THEN the character sprite SHALL reflect the highest equipped tier and the equipped cape colour, and the scorer SHALL include its Power contribution for subsequent events only.
+4. WHEN gear is equipped THEN the character sprite SHALL show it: the body in the palette of the body piece's tier (the highest tier among the other worn pieces when there is no body piece, and the level's tier when nothing is worn), the cape in the dyed or natural cloth colour, the weapon in the hand in a shape that differs by weapon and a colour by tier, a small trinket at the belt, neck or shoulder, and the pet standing beside; the Vocation SHALL show as one small mark on the head that never covers the gear; and the scorer SHALL include the gear's Power contribution for subsequent events only. A piece the client has no art for SHALL draw as a plain stand-in and never an error. WHERE the hero is not decoration (Town and Character) its accessible name SHALL say in words what is worn.
 5. THE system SHALL implement at least six pets with one small passive each per game-design.md §7.3; pet passives SHALL never grant XP or gold directly.
 6. THE station upgrades (Bellows, Dyes, Index) SHALL be purchasable once each with the listed supplies.
 

@@ -14,16 +14,13 @@ import {
   gearSheetEntry,
   gearSpriteFor,
   gearSpriteId,
-  HERO_PALETTES,
   isPetSpriteId,
   lighten,
   PET_SPRITE_IDS,
   petSheetEntry,
-  renderSprite,
   shade,
   shapeSlot,
   SPRITE_GRID,
-  spritePaths,
   WORN_SLOT_SPRITES,
 } from './sprites';
 import type { GearShape, SpritePath } from './sprites';
@@ -224,43 +221,7 @@ describe('the six core pets', () => {
   });
 });
 
-describe('the hero look (Requirement 16.4)', () => {
-  it('has a Silver palette beside the seven level palettes', () => {
-    expect(HERO_PALETTES).toHaveLength(7);
-    expect(renderSprite('hero', { palette: 'silver' })).not.toBe(
-      renderSprite('hero', { palette: 'iron' }),
-    );
-    expect(renderSprite('hero', { palette: 'silver' })).not.toBe(
-      renderSprite('hero', { palette: 'mithril' }),
-    );
-  });
-
-  it('draws a cape only when one is worn, in the colour it is given', () => {
-    const bare = covered(spritePaths('hero', 'iron'));
-    const caped = covered(spritePaths('hero', 'iron', '#3a78d8'));
-    expect(caped.length).toBeGreaterThan(bare.length);
-    // The cape sits behind the body: it adds pixels and takes none away.
-    for (const pixel of bare) {
-      expect(caped).toContain(pixel);
-    }
-    const fills = spritePaths('hero', 'iron', '#3a78d8').map((path) => path.fill);
-    expect(fills).toContain('#3a78d8');
-    expect(fills).toContain(shade('#3a78d8', 0.35));
-    expect(spritePaths('hero', 'iron').map((path) => path.fill)).not.toContain('#3a78d8');
-    expect(renderSprite('hero', { palette: 'iron', cape: '#3a78d8' })).toContain('#3a78d8');
-    // Other sprites ignore a cape colour.
-    expect(spritePaths('goblin').length).toBe(spritePaths('goblin', 'rags', '#3a78d8').length);
-  });
-
-  it('keeps the silhouette the same in every palette, cape or not', () => {
-    const shapes = [...HERO_PALETTES, 'silver' as const].map((palette) =>
-      covered(spritePaths('hero', palette, '#b3272b'))
-        .sort()
-        .join(';'),
-    );
-    expect(new Set(shapes).size).toBe(1);
-  });
-
+describe('colours', () => {
   it('shades and lightens a colour toward black and white', () => {
     expect(shade('#808080', 0.5)).toBe('#404040');
     expect(shade('#808080', 2)).toBe('#000000');

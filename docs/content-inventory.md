@@ -37,7 +37,7 @@ A Charm that rewarded reviewing PRs only once they had sat for a week was consid
 Content counts are not art counts. For the budget's "unique art" columns:
 
 - **Gear sprites:** 46 sprite ids (24 crafted plus the uniques and their variants), above the 30 of v1.
-- **Pets:** 6 drawn, one for each core pet. The 5 Feat-only pets borrow a sprite or show an initial until they get their own.
+- **Pets:** 6 drawn, one for each core pet. The 5 Feat-only pets borrow a sprite or show an initial until they get their own. On the hero, all 11 pets have a small 8-pixel version of their own, and a pet the game has no art for stands as a plain round critter.
 - **Monsters and Moguls:** 8 and 6 sprites.
 - **Charms:** 3 sprites (Rubber Duck, Small Hands, Hot Potato); the other 9 Charms are shown as cards without an icon. Not part of the v1 budget, and the natural next art task.
 - **Town backdrops:** 3 drawn in task 24 (Town, the Sewers of Legacy and the Flaky Marsh). Before it the scene had one backdrop for every biome. The three later biomes keep the marsh until they get their own.

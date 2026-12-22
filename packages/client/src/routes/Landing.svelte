@@ -1,6 +1,7 @@
 <script lang="ts">
   import Breakdown from '../lib/components/Breakdown.svelte';
-  import Sprite from '../lib/components/Sprite.svelte';
+  import Hero from '../lib/components/Hero.svelte';
+  import type { HeroLook } from '../lib/hero';
   import { formatGain, monsterLabel, summarize } from '../lib/format';
   import { PROMISES } from '../lib/promises';
   import { sampleKill } from '../lib/sample';
@@ -13,6 +14,16 @@
   }
 
   let { signInHref, notice }: Props = $props();
+
+  // A sample build, to show that what a player wears is what the character looks like.
+  const SHOWCASE: HeroLook = {
+    palette: 'rune',
+    cape: '#8a58e0',
+    weapon: 'weapon-rune',
+    trinket: 'trinket-rune',
+    pet: 'owl',
+    vocation: 'Herald',
+  };
 
   // A real kill from the scorer, so the page shows what the game explains.
   const sample = sampleKill(Date.now());
@@ -35,7 +46,7 @@
 
 <div class="landing">
   <header class="hero">
-    <Sprite name="hero" palette="rune" scale={7} />
+    <Hero look={SHOWCASE} scale={7} />
     <div class="intro">
       <p class="eyebrow">An idle RPG powered by your real pull requests</p>
       <h1>Mergescape</h1>

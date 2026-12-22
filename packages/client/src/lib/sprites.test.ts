@@ -12,6 +12,7 @@ import {
   MONSTER_SPRITE,
   MONSTER_SPRITES,
   nextGearTier,
+  paintLayers,
   paletteForTier,
   renderSprite,
   SPRITE_NAMES,
@@ -20,12 +21,9 @@ import {
 import type { SpriteName } from './sprites';
 
 /** Pixels covered by a sprite's paths: every `M x y h w v1 h-w z` run, expanded. */
-function coveredPixels(
-  name: SpriteName,
-  palette: (typeof HERO_PALETTES)[number] = 'rags',
-): string[] {
+function coveredPixels(name: SpriteName): string[] {
   const pixels: string[] = [];
-  for (const path of spritePaths(name, palette)) {
+  for (const path of spritePaths(name)) {
     for (const run of path.d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
       const [x, y, width] = [Number(run[1]), Number(run[2]), Number(run[3])];
       for (let i = 0; i < width; i += 1) {
@@ -37,19 +35,17 @@ function coveredPixels(
 }
 
 describe('sprite set', () => {
-  it('has the hero, 8 monsters, 6 Moguls and 3 Charm icons', () => {
+  it('has 8 monsters, 6 Moguls and 3 Charm icons', () => {
     expect(MONSTER_SPRITES).toHaveLength(8);
     expect(MOGUL_SPRITES).toHaveLength(6);
     expect(CHARM_SPRITES).toHaveLength(3);
-    // hero, sleeping hero, monsters, Moguls, Charms
-    expect(SPRITE_NAMES).toHaveLength(1 + 1 + 8 + 6 + 3);
+    // The hero is composed (hero.test.ts), so it is not on this list.
+    expect(SPRITE_NAMES).toHaveLength(8 + 6 + 3);
   });
 
   it('has the hero in 7 palettes, one per gear tier', () => {
     expect(HERO_PALETTES).toHaveLength(7);
     expect(HERO_PALETTES).toHaveLength(GEAR_TIER_LEVELS.length);
-    const renders = new Set(HERO_PALETTES.map((palette) => renderSprite('hero', { palette })));
-    expect(renders.size).toBe(7);
   });
 
   it('maps every Bestiary id to a sprite', () => {
@@ -72,38 +68,49 @@ describe('sprite set', () => {
     }
   });
 
-  it('paints the same pixels in every hero palette', () => {
-    const silhouettes = HERO_PALETTES.map((palette) =>
-      coveredPixels('hero', palette).sort().join(';'),
-    );
-    expect(new Set(silhouettes).size).toBe(1);
-  });
-
   it('draws the Flaky Test Wraith translucent', () => {
     const translucent = spritePaths('wraith').filter((path) => path.opacity !== undefined);
     expect(translucent).toHaveLength(1);
     expect(translucent[0]?.opacity).toBe(0.78);
   });
 
-  it('builds each sprite once and hands the same paths back, for any palette and cape', () => {
+  it('builds each sprite once and hands the same paths back', () => {
     expect(spritePaths('goblin')).toBe(spritePaths('goblin'));
-    expect(spritePaths('hero', 'iron', '#3a78d8')).toBe(spritePaths('hero', 'iron', '#3a78d8'));
-    expect(spritePaths('hero', 'iron', '#3a78d8')).not.toBe(spritePaths('hero', 'iron'));
-    expect(spritePaths('hero', 'iron')).not.toBe(spritePaths('hero', 'rune'));
+    expect(spritePaths('goblin')).not.toBe(spritePaths('imp'));
+  });
+});
+
+describe('paintLayers', () => {
+  const palette = { A: '#111111', B: '#222222', C: '#333333' };
+
+  it('lays later layers over earlier ones and merges runs of one colour', () => {
+    const paths = paintLayers(4, 2, [
+      { rows: ['AAAA', 'AAAA'], palette },
+      { rows: ['BB'], palette, x: 1 },
+    ]);
+    expect(paths.map((path) => path.fill)).toEqual(['#111111', '#222222']);
+    expect(paths[0]?.d).toBe('M0 0h1v1h-1zM3 0h1v1h-1zM0 1h4v1h-4z');
+    expect(paths[1]?.d).toBe('M1 0h2v1h-2z');
   });
 
-  it('stays correct when odd input fills its cache', () => {
-    const before = spritePaths('hero', 'iron', '#112233');
-    for (let i = 0; i < 600; i += 1) {
-      spritePaths('hero', 'iron', `#${i.toString(16).padStart(6, '0')}`);
-    }
-    const after = spritePaths('hero', 'iron', '#112233');
-    expect(after).toEqual(before);
+  it('skips transparent pixels, unknown letters and pixels off the canvas without throwing', () => {
+    const paths = paintLayers(2, 2, [
+      { rows: ['A.', 'Z?'], palette },
+      { rows: ['CCCC', 'CC'], palette, x: -1, y: 1 },
+      { rows: ['A'], palette, y: 5 },
+    ]);
+    const pixels = paths
+      .flatMap((path) => [...path.d.matchAll(/M(\d+) (\d+)h(\d+)/g)])
+      .map((m) => m.slice(1, 4).join(','));
+    expect(pixels.sort()).toEqual(['0,0,1', '0,1,2']);
   });
 
-  it('draws the sleeping hero with closed eyes (same size, different pixels)', () => {
-    expect(renderSprite('hero-asleep')).not.toBe(renderSprite('hero'));
-    expect(coveredPixels('hero-asleep')).toHaveLength(coveredPixels('hero').length);
+  it('keeps one opacity for the translucent letter of the first layer', () => {
+    const paths = paintLayers(2, 1, [{ rows: ['AB'], palette }], { letter: 'A', opacity: 0.5 });
+    expect(paths).toEqual([
+      { fill: '#111111', opacity: 0.5, d: 'M0 0h1v1h-1z' },
+      { fill: '#222222', d: 'M1 0h1v1h-1z' },
+    ]);
   });
 });
 

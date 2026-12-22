@@ -10,7 +10,7 @@ Sound is opt-in and off by default; see [COOKIES.md](../COOKIES.md) for what the
 
 ## Art
 
-All sprites (the hero, the monsters, the Moguls, the gear and the pets) are drawn in this repository as 16 by 16 palette-indexed pixel data in [`packages/client/src/lib/sprites.ts`](../packages/client/src/lib/sprites.ts) and rendered as SVG. No external art, icon set or image file is used. The Moguls are invented caricatures with invented names; see the disclaimer in [TERMS.md](../TERMS.md).
+All sprites (the hero, the monsters, the Moguls, the gear and the pets) are drawn in this repository as 16 by 16 palette-indexed pixel data in [`packages/client/src/lib/sprites.ts`](../packages/client/src/lib/sprites.ts) and rendered as SVG; the hero is composed from layers of that data in [`hero.ts`](../packages/client/src/lib/hero.ts). No external art, icon set or image file is used. The Moguls are invented caricatures with invented names; see the disclaimer in [TERMS.md](../TERMS.md).
 
 ## Fonts
 

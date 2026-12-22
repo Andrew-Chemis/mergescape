@@ -1,9 +1,11 @@
 <script lang="ts">
   import { TIER_SWAP_MS } from '../motion';
   import { MONSTER_NAMES } from '../names';
+  import { bareLook } from '../hero';
+  import type { HeroLook } from '../hero';
   import { gearTierFor, heroPaletteFor, MONSTER_SPRITE } from '../sprites';
-  import type { HeroPalette } from '../sprites';
   import type { MonsterId } from '@mergescape/shared';
+  import Hero from './Hero.svelte';
   import Sprite from './Sprite.svelte';
 
   /** The backdrops drawn so far, by biome name; see `backdrop`. */
@@ -24,10 +26,10 @@
     asleep?: boolean;
     /** A line in the character's voice, drawn in the scene. */
     line?: string;
-    /** The hero's palette when gear is worn (the highest tier); the level's tier palette when left out. */
-    palette?: HeroPalette | undefined;
-    /** The hero's cape colour (a hex string); no cape is drawn when left out. */
-    cape?: string | null | undefined;
+    /** What the hero wears; bare, in the level's tier palette, when left out. */
+    look?: HeroLook | undefined;
+    /** The hero in words (`heroSpoken`), for the scene's accessible name. */
+    who?: string;
   }
 
   let {
@@ -37,8 +39,8 @@
     monster,
     asleep = false,
     line,
-    palette,
-    cape = null,
+    look,
+    who = 'Your character',
   }: Props = $props();
 
   /**
@@ -71,10 +73,10 @@
 
   const description = $derived(
     asleep
-      ? `Your character is asleep in ${biome}.`
+      ? `${who}. Asleep in ${biome}.`
       : monster
-        ? `Your character in ${biome}, facing a ${MONSTER_NAMES[monster]}.`
-        : `Your character in ${biome}.`,
+        ? `${who}. In ${biome}, facing a ${MONSTER_NAMES[monster]}.`
+        : `${who}. In ${biome}.`,
   );
 </script>
 
@@ -84,12 +86,7 @@
   <span class="torch right" aria-hidden="true"></span>
   <div class="cast" role="img" aria-label={description}>
     <span class="hero" class:asleep class:swap={swapping} data-tier={tier}>
-      <Sprite
-        name={asleep ? 'hero-asleep' : 'hero'}
-        palette={palette ?? heroPaletteFor(level)}
-        {cape}
-        scale={5}
-      />
+      <Hero look={look ?? bareLook(heroPaletteFor(level))} {asleep} scale={5} />
     </span>
     {#if asleep}
       <span class="zzz">z z z</span>

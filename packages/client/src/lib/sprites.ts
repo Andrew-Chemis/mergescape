@@ -5,7 +5,9 @@
  * SVG `<path>`, so a sprite is a handful of elements, and draws them with `shape-rendering: crispEdges`
  * at integer scales only.
  *
- * The hero is palette-swapped per gear tier (Requirement 5.4); every other sprite has one palette.
+ * The hero is not a single sprite: ./hero.ts composes it from layers (body, cape, weapon, trinket, pet,
+ * Vocation mark) with `paintLayers` below, and palette-swaps the body per gear tier (Requirement 5.4).
+ * Every other sprite has one palette.
  */
 import { clamp01, GEAR_TIER_LEVELS, GEAR_TIERS } from '@mergescape/shared';
 import type { GearSlot, GearTier as GearTierId, MonsterId } from '@mergescape/shared';
@@ -30,12 +32,10 @@ export const CHARM_SPRITES = ['duck', 'hands', 'potato'] as const;
 export type MonsterSprite = (typeof MONSTER_SPRITES)[number];
 export type MogulSprite = (typeof MOGUL_SPRITES)[number];
 export type CharmSprite = (typeof CHARM_SPRITES)[number];
-export type SpriteName = 'hero' | 'hero-asleep' | MonsterSprite | MogulSprite | CharmSprite;
+export type SpriteName = MonsterSprite | MogulSprite | CharmSprite;
 
-/** Every sprite name, hero first. */
+/** Every sprite name. The hero is composed from layers instead (`heroArt` in ./hero). */
 export const SPRITE_NAMES: readonly SpriteName[] = [
-  'hero',
-  'hero-asleep',
   ...MONSTER_SPRITES,
   ...MOGUL_SPRITES,
   ...CHARM_SPRITES,
@@ -91,27 +91,7 @@ export function charmSprite(charmId: string): CharmSprite | null {
 // Pixel data (letters index the palettes below)
 // ---------------------------------------------------------------------------------------------
 
-type BaseSpriteName = Exclude<SpriteName, 'hero-asleep'>;
-
-const BASE_ROWS: Readonly<Record<BaseSpriteName, readonly string[]>> = {
-  hero: [
-    '....HHHHHH......',
-    '...HHHHHHHH.....',
-    '...HSSSSSSH.....',
-    '...HSESSESH.....',
-    '...HSSSSSSH.....',
-    '....SSMMSS......',
-    '.....SSSS.......',
-    '.C.AAAAAAAA..W..',
-    '.CASAAAAAASACW..',
-    '.CASAAAAAASACW..',
-    '.CS.AAAAAA.SCW..',
-    '.C..AAAAAA..CW..',
-    '.cc.BBBBBB.cc...',
-    '....BB..BB......',
-    '....BB..BB......',
-    '...FFF..FFF.....',
-  ],
+const ROWS: Readonly<Record<SpriteName, readonly string[]>> = {
   goblin: [
     '................',
     '.....GG..GG.....',
@@ -420,20 +400,14 @@ const BASE_ROWS: Readonly<Record<BaseSpriteName, readonly string[]>> = {
   ],
 };
 
-/** The hero with closed eyes (the sleeping character on an empty Town). */
-const ROWS: Readonly<Record<SpriteName, readonly string[]>> = {
-  ...BASE_ROWS,
-  'hero-asleep': BASE_ROWS.hero.map((row) => row.replace('SESSES', 'SMSSMS')),
-};
-
 // ---------------------------------------------------------------------------------------------
 // Palettes
 // ---------------------------------------------------------------------------------------------
 
-type Palette = Readonly<Record<string, string>>;
+export type Palette = Readonly<Record<string, string>>;
 
 /** Colours shared by every sprite unless the sprite's own palette overrides a letter. */
-const BASE_PALETTE: Palette = {
+export const BASE_PALETTE: Palette = {
   H: '#4a2a12',
   S: '#e8b28a',
   E: '#111',
@@ -473,8 +447,8 @@ const SPRITE_PALETTES: Readonly<Partial<Record<SpriteName, Palette>>> = {
   potato: { B: '#b97b3a', O: '#7a4a1e' },
 };
 
-/** Hero body (A) and weapon (W) colours per gear tier; the cape tier also trims the hair (H). */
-const HERO_TIER_PALETTES: Readonly<Record<HeroPalette, Palette>> = {
+/** Hero body (A) and bare-handed staff (W) colours per gear tier; the cape tier also trims the hair (H). */
+export const HERO_TIER_PALETTES: Readonly<Record<HeroPalette, Palette>> = {
   rags: { A: '#7a5330', W: '#9c7b55' },
   leather: { A: '#8c5a2b', W: '#bfb9ae' },
   iron: { A: '#8e8e8e', W: '#d6d6d6' },
@@ -525,69 +499,93 @@ export function lighten(hex: string, amount: number): string {
   return `#${channel(1)}${channel(3)}${channel(5)}`;
 }
 
-function paletteFor(name: SpriteName, hero: HeroPalette, cape?: string): Palette {
-  const own = SPRITE_PALETTES[name] ?? {};
-  const isHero = name === 'hero' || name === 'hero-asleep';
-  const tier = isHero ? HERO_TIER_PALETTES[hero] : {};
-  // The cape (letters C and c) is drawn only when one is worn.
-  const clothing: Palette = isHero && cape ? { C: cape, c: shade(cape, 0.35) } : {};
-  return { ...BASE_PALETTE, ...own, ...tier, ...clothing };
+/** One grid of letters laid onto a canvas, its top-left corner at (`x`, `y`). */
+export interface SpriteLayer {
+  rows: readonly string[];
+  palette: Palette;
+  x?: number;
+  y?: number;
 }
 
-/** Paths already built, by `name|palette|cape`: a screen draws the same few sprites many times over. */
-const PATH_CACHE = new Map<string, readonly SpritePath[]>();
-/** Well above the game's real combinations of sprite, palette and cape; the cap only guards against odd input. */
-const PATH_CACHE_LIMIT = 512;
+/** A finished sprite: its canvas size in sprite pixels and one path per colour. */
+export interface SpriteArt {
+  width: number;
+  height: number;
+  paths: readonly SpritePath[];
+}
 
 /**
- * The colour paths of a sprite, in first-seen letter order. Unknown letters are skipped, so a bad
- * definition renders as holes instead of throwing. The result is shared between callers: do not change it.
+ * Lay grids of letters onto a `width` x `height` canvas, later layers over earlier ones, and merge the
+ * result into one path per colour (horizontal runs of one pixel height, in first-seen order). `.`, letters
+ * a palette lacks and pixels off the canvas are skipped, so a bad definition renders as holes instead of
+ * throwing. `translucent` draws one letter of the first layer with an opacity (the wraith).
  */
-export function spritePaths(
-  name: SpriteName,
-  hero: HeroPalette = 'rags',
-  cape?: string,
-): readonly SpritePath[] {
-  const key = `${name}|${hero}|${cape ?? ''}`;
-  let paths = PATH_CACHE.get(key);
-  if (paths === undefined) {
-    paths = pathsOf(ROWS[name], paletteFor(name, hero, cape), TRANSLUCENT[name]);
-    if (PATH_CACHE.size >= PATH_CACHE_LIMIT) {
-      PATH_CACHE.clear();
+export function paintLayers(
+  width: number,
+  height: number,
+  layers: readonly SpriteLayer[],
+  translucent?: { letter: string; opacity: number },
+): SpritePath[] {
+  const cells = new Array<string | undefined>(width * height);
+  const looks = new Map<string, { fill: string; opacity?: number }>();
+  layers.forEach((layer, index) => {
+    layer.rows.forEach((row, rowIndex) => {
+      const y = (layer.y ?? 0) + rowIndex;
+      for (let column = 0; column < row.length; column += 1) {
+        const x = (layer.x ?? 0) + column;
+        const letter = row[column] as string;
+        const fill = layer.palette[letter];
+        if (letter === '.' || fill === undefined || x < 0 || x >= width || y < 0 || y >= height) {
+          continue;
+        }
+        const opacity =
+          index === 0 && translucent?.letter === letter ? translucent.opacity : undefined;
+        const key = opacity === undefined ? fill : `${fill}/${opacity}`;
+        looks.set(key, opacity === undefined ? { fill } : { fill, opacity });
+        cells[y * width + x] = key;
+      }
+    });
+  });
+  const byLook = new Map<string, string>();
+  for (let y = 0; y < height; y += 1) {
+    let x = 0;
+    while (x < width) {
+      const key = cells[y * width + x];
+      if (key === undefined) {
+        x += 1;
+        continue;
+      }
+      let end = x + 1;
+      while (end < width && cells[y * width + end] === key) {
+        end += 1;
+      }
+      byLook.set(key, `${byLook.get(key) ?? ''}M${x} ${y}h${end - x}v1h-${end - x}z`);
+      x = end;
     }
-    PATH_CACHE.set(key, paths);
+  }
+  return [...byLook].map(([key, d]) => ({ ...(looks.get(key) as { fill: string }), d }));
+}
+
+/** Paths already built, by name: a screen draws the same few sprites many times over. */
+const PATH_CACHE = new Map<SpriteName, readonly SpritePath[]>();
+
+/** The colour paths of a sprite on the 16x16 grid. The result is shared between callers: do not change it. */
+export function spritePaths(name: SpriteName): readonly SpritePath[] {
+  let paths = PATH_CACHE.get(name);
+  if (paths === undefined) {
+    paths = pathsOf(ROWS[name], { ...BASE_PALETTE, ...SPRITE_PALETTES[name] }, TRANSLUCENT[name]);
+    PATH_CACHE.set(name, paths);
   }
   return paths;
 }
 
-/** Merge a grid of letters into one path per colour, horizontal runs of one pixel height. */
+/** One grid of letters on the 16x16 grid as colour paths. */
 function pathsOf(
   rows: readonly string[],
   palette: Palette,
   translucent?: { letter: string; opacity: number },
 ): SpritePath[] {
-  const byLetter = new Map<string, string>();
-  rows.forEach((row, y) => {
-    let x = 0;
-    while (x < SPRITE_GRID) {
-      const letter = row[x] ?? '.';
-      if (letter === '.' || palette[letter] === undefined) {
-        x += 1;
-        continue;
-      }
-      let end = x + 1;
-      while (end < SPRITE_GRID && row[end] === letter) {
-        end += 1;
-      }
-      byLetter.set(letter, `${byLetter.get(letter) ?? ''}M${x} ${y}h${end - x}v1h-${end - x}z`);
-      x = end;
-    }
-  });
-  return [...byLetter].map(([letter, d]) => ({
-    fill: palette[letter] as string,
-    ...(translucent?.letter === letter ? { opacity: translucent.opacity } : {}),
-    d,
-  }));
+  return paintLayers(SPRITE_GRID, SPRITE_GRID, [{ rows, palette }], translucent);
 }
 
 /** Pixel scales are integers so every sprite pixel lands on whole screen pixels. */
@@ -596,9 +594,6 @@ export function integerScale(scale: number): number {
 }
 
 export interface RenderOptions {
-  palette?: HeroPalette;
-  /** Cape colour for the hero (a hex string); no cape is drawn without one. */
-  cape?: string;
   scale?: number;
   /** Accessible name. Omit for a decorative sprite (hidden from assistive technology). */
   label?: string;
@@ -612,23 +607,29 @@ function escapeAttribute(value: string): string {
     .replaceAll('>', '&gt;');
 }
 
+/** A named sprite as art on the 16x16 grid. */
+export function spriteArt(name: SpriteName): SpriteArt {
+  return { width: SPRITE_GRID, height: SPRITE_GRID, paths: spritePaths(name) };
+}
+
 /**
- * Inline SVG markup for a sprite. Pure string output, used by tests and anything outside Svelte; the
- * `<Sprite>` component renders the same paths declaratively.
+ * Inline SVG markup for a sprite or composed art. Pure string output, used by tests and anything outside
+ * Svelte; the `<Sprite>` component renders the same paths declaratively.
  */
-export function renderSprite(name: SpriteName, options: RenderOptions = {}): string {
-  const size = SPRITE_GRID * integerScale(options.scale ?? 4);
+export function renderSprite(sprite: SpriteName | SpriteArt, options: RenderOptions = {}): string {
+  const art = typeof sprite === 'string' ? spriteArt(sprite) : sprite;
+  const scale = integerScale(options.scale ?? 4);
   const a11y =
     options.label === undefined
       ? 'aria-hidden="true" focusable="false"'
       : `role="img" aria-label="${escapeAttribute(options.label)}"`;
-  const paths = spritePaths(name, options.palette, options.cape)
+  const paths = art.paths
     .map((path) => {
       const opacity = path.opacity === undefined ? '' : ` fill-opacity="${path.opacity}"`;
       return `<path fill="${path.fill}"${opacity} d="${path.d}"/>`;
     })
     .join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${SPRITE_GRID} ${SPRITE_GRID}" shape-rendering="crispEdges" ${a11y}>${paths}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${art.width * scale}" height="${art.height * scale}" viewBox="0 0 ${art.width} ${art.height}" shape-rendering="crispEdges" ${a11y}>${paths}</svg>`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1002,7 +1003,7 @@ const UNIQUE_LOOKS: Readonly<Record<string, UniqueLook>> = {
 /** Reclaimed gear (The Garbage Collector): the Dragon shape of the slot in the Spire's violet and ash. */
 const RECLAIMED_LOOK: Palette = {
   M: '#3a2a4a',
-  L: '#6a4a8a',
+  L: '#9470c8',
   D: '#150e1c',
   T: '#a371f7',
   G: '#ffe26a',

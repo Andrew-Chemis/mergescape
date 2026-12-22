@@ -2,6 +2,8 @@
   import Breakdown from '../lib/components/Breakdown.svelte';
   import Frame from '../lib/components/Frame.svelte';
   import Sprite from '../lib/components/Sprite.svelte';
+  import Hero from '../lib/components/Hero.svelte';
+  import { bareLook } from '../lib/hero';
   import {
     creditedSkills,
     formatDecimal,
@@ -60,7 +62,7 @@
             {#if entry.monster}
               <Sprite name={MONSTER_SPRITE[entry.monster]} scale={2} />
             {:else}
-              <Sprite name="hero" palette={heroPaletteFor(entry.level)} scale={2} />
+              <Hero look={bareLook(heroPaletteFor(entry.level))} scale={2} />
             {/if}
             <span class="t">
               {summarize(entry)}

@@ -1,38 +1,36 @@
 <script lang="ts">
-  import { integerScale, SPRITE_GRID, spritePaths } from '../sprites';
-  import type { HeroPalette, SpriteName } from '../sprites';
+  import { integerScale, spriteArt } from '../sprites';
+  import type { SpriteArt, SpriteName } from '../sprites';
 
   interface Props {
-    name: SpriteName;
-    /** Gear-tier palette; only the hero uses it. */
-    palette?: HeroPalette;
-    /** The hero's cape colour (a hex string); the hero is drawn without a cape when it is left out. */
-    cape?: string | null | undefined;
+    /** A named sprite on the 16x16 grid; or `art`, already composed (the hero). */
+    name?: SpriteName;
+    art?: SpriteArt;
     /** Whole-number pixel scale: each sprite pixel becomes `scale` screen pixels. */
     scale?: number;
     /** Accessible name. Leave out when the surrounding text already says what the sprite is. */
     label?: string;
   }
 
-  let { name, palette = 'rags', cape = null, scale = 4, label }: Props = $props();
+  let { name, art, scale = 4, label }: Props = $props();
 
-  const size = $derived(SPRITE_GRID * integerScale(scale));
-  const paths = $derived(spritePaths(name, palette, cape ?? undefined));
+  const drawn = $derived(art ?? (name ? spriteArt(name) : { width: 0, height: 0, paths: [] }));
+  const factor = $derived(integerScale(scale));
 </script>
 
 <span class="spr">
   <svg
     xmlns="http://www.w3.org/2000/svg"
-    width={size}
-    height={size}
-    viewBox="0 0 {SPRITE_GRID} {SPRITE_GRID}"
+    width={drawn.width * factor}
+    height={drawn.height * factor}
+    viewBox="0 0 {drawn.width} {drawn.height}"
     shape-rendering="crispEdges"
     role={label ? 'img' : undefined}
     aria-label={label}
     aria-hidden={label ? undefined : 'true'}
     focusable="false"
   >
-    {#each paths as path (path.fill + path.d)}
+    {#each drawn.paths as path (path.fill + path.d)}
       <path fill={path.fill} fill-opacity={path.opacity} d={path.d} />
     {/each}
   </svg>

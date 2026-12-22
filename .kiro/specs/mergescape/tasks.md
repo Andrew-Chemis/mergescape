@@ -173,7 +173,7 @@ Conventions for the implementer:
   - Verify: integration test sends, advances an injected clock, collects twice and asserts one loot roll; Feat unlock written exactly once under concurrent events.
 
 - [x] 23. **[v1.5]** Client: Expedition, Forge, Feats screens and Town integration
-  - Expedition screen (region map with Renown gates, duration picker, timer, loot reveal animation), Forge screen (three stations, recipes, inventory, equip, affix), Feats screen (progress bars, hidden entries, pin), satchel on Town, character sprite reflecting equipped tier and cape colour, Feat unlock banner.
+  - Expedition screen (region map with Renown gates, duration picker, timer, loot reveal animation), Forge screen (three stations, recipes, inventory, equip, affix), Feats screen (progress bars, hidden entries, pin), satchel on Town, character sprite reflecting what is worn (body tier, cape colour, held weapon, trinket, pet and Vocation mark), Feat unlock banner.
   - Sprites for 30 gear pieces and 6 pets (16×16, palette-indexed).
   - _Requirements: 10.1, 10.3, 16.4, 17.5_
   - Verify: fixture render tests; manual pass of the onboarding sequence in game-design.md §10 on a fresh character.
