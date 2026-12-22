@@ -20,7 +20,7 @@ When a decision changes the game, update every affected spec file and `mocks.htm
 
 - Balatro is the model for the shop and the collectible cards only. Its poker words (blind, ante, chips, mult) stay out of the game's copy and code, because the owner found them meaningless in a dungeon; the game's words are Points, Power, Zone, act and Renown.
 - Bosses are invented parody archetypes. Real names, likenesses and companies carry legal risk.
-- Check every new Charm, Pledge, Feat or boss modifier against the incentive audit in `game-design.md` section 8.3. A reward must not favour rubber-stamp reviews, raw volume or working at night, and closing a pull request unmerged never costs anything.
+- Check every new Charm, Pledge, Feat or boss modifier against the incentive audit in `game-design.md` section 8.3. A reward with any mechanical effect must not favour rubber-stamp reviews, raw volume or working at night (cosmetic jokes about them are fine), and closing a pull request unmerged never costs anything.
 
 ## Security and privacy
 
