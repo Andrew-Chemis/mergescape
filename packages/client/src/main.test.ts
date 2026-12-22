@@ -154,7 +154,8 @@ describe('when GitHub sends the player back from the App install page (F-08)', (
     expect(window.location.search).toBe('?fixture=noinstall');
     expect(window.location.hash).toBe('#/');
     expect(document.body.textContent).not.toContain('424242');
-    expect(window.sessionStorage.getItem('mergescape.setup')).toBe('request');
+    // The word, then the installation ids the api showed when the player came back (none yet).
+    expect(window.sessionStorage.getItem('mergescape.setup')).toBe('request:');
     // A reload in the same tab, with a clean address, still says so.
     document.body.innerHTML = '<div id="app"></div>';
     await boot('?fixture=noinstall#/');

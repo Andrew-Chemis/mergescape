@@ -6,7 +6,7 @@ import { resolveBoot } from './lib/boot';
 import type { Boot } from './lib/boot';
 import { describeSignInProblem } from './lib/errors';
 import { Session } from './lib/session.svelte';
-import { consumeSetupAction, forgetSetupAction } from './lib/setup';
+import { consumeSetupAction, forgetSetupAction, rememberedInstallations } from './lib/setup';
 import { armSound } from './lib/sound';
 
 const target = document.getElementById('app');
@@ -21,6 +21,7 @@ const handOff = consumeSignInHash();
 // Coming back from GitHub's install page the address carries `?setup_action=install` or `=request` (and the
 // installation id). Read the action, remember a request for this tab, and clear both from the address.
 const setupAction = consumeSetupAction();
+const knownInstallations = rememberedInstallations();
 
 // Sound is opt-in and needs a gesture: listen for the first touch of the page. Nothing audio is created
 // here, and nothing at all while the player has not turned sound on in Settings.
@@ -33,6 +34,7 @@ function start(target: HTMLElement, boot: Boot, signInNotice: string | undefined
     pollMs: boot.pollMs,
     onUnauthorized: clearToken,
     setupAction,
+    knownInstallations,
   });
 
   mount(App, {

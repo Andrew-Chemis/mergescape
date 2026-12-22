@@ -7,10 +7,17 @@
  *
  * Only those two values are accepted. Both parameters are removed from the address on load, and the id is
  * never kept or trusted: the api learns about installs from GitHub's own webhooks and sign-in.
+ *
+ * A waiting request also keeps the ids of the installations the player could see when they came back, so a
+ * later page load can tell an installation that is new from one they already had. Those are the ids the
+ * api itself returned, never the one on the address.
  */
 export type SetupAction = 'install' | 'request';
 
-/** Held in session storage, so it lasts as long as the tab and no longer. See the Cookies page. */
+/**
+ * Held in session storage, so it lasts as long as the tab and no longer. See the Cookies page. The value is
+ * `request`, or `request:` and the installation ids the player could see, separated by commas.
+ */
 export const SETUP_KEY = 'mergescape.setup';
 
 const ACTIONS: readonly SetupAction[] = ['install', 'request'];
@@ -36,13 +43,26 @@ function remember(action: SetupAction | null): void {
   }
 }
 
+/** What this tab remembers: the waiting request, and the installation ids seen when it began (null: not yet). */
+function stored(): { action: SetupAction; known: number[] | null } | null {
+  try {
+    const value = tabStorage()?.getItem(SETUP_KEY) ?? null;
+    if (value === 'request') {
+      return { action: 'request', known: null };
+    }
+    const match = /^request:(\d*(?:,\d+)*)$/.exec(value ?? '');
+    if (match) {
+      return { action: 'request', known: (match[1] ?? '').split(',').filter(Boolean).map(Number) };
+    }
+  } catch {
+    // Blocked storage: nothing is remembered.
+  }
+  return null;
+}
+
 /** The request that is waiting for an administrator, if this tab remembers one. */
 function remembered(): SetupAction | null {
-  try {
-    return tabStorage()?.getItem(SETUP_KEY) === 'request' ? 'request' : null;
-  } catch {
-    return null;
-  }
+  return stored()?.action ?? null;
 }
 
 /**
@@ -70,6 +90,22 @@ export function consumeSetupAction(win: Window = window): SetupAction | null {
     return action;
   }
   return remembered();
+}
+
+/** The installation ids the player could see when they came back with a request, if this tab remembers them. */
+export function rememberedInstallations(): number[] | null {
+  return stored()?.known ?? null;
+}
+
+/** Keep the installation ids the player could see, so that a reload can still tell which one is new. */
+export function rememberInstallations(ids: readonly number[]): void {
+  try {
+    if (stored() !== null) {
+      tabStorage()?.setItem(SETUP_KEY, `request:${ids.join(',')}`);
+    }
+  } catch {
+    // Blocked storage: the list lasts until the page reloads.
+  }
 }
 
 /** The App is installed and visible to the player, so nothing is waiting any more. */

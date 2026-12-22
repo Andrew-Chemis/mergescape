@@ -46,8 +46,8 @@
     },
     {
       key: SETUP_KEY,
-      what: 'Session storage, not local storage: the word "request", kept only while you wait for an administrator to approve the App.',
-      why: 'So that reloading the page, or signing in, still says you are waiting.',
+      what: 'Session storage, not local storage: the word "request" and the numeric ids of the App installations you could see when you came back from GitHub, kept only while you wait for an administrator to approve the App.',
+      why: 'So that reloading the page, or signing in, still says you are waiting, and can tell an installation that is new from one you already had.',
       removed:
         'Closing the tab, Sign out, Clear local data, or automatically once the App is installed and you can see it.',
     },
@@ -94,8 +94,8 @@
       <li><b>Mergescape sets no tracking cookies.</b></li>
       <li>
         It keeps four small items in your browser's local storage on this device. While you wait for
-        an administrator to approve the App it also keeps one word in session storage, which goes
-        when you close the tab. Nothing else.
+        an administrator to approve the App it also keeps one short note in session storage, which
+        goes when you close the tab. Nothing else.
       </li>
       <li>
         While you sign in, the game's server sets one strictly necessary cookie on its own address

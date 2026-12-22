@@ -240,7 +240,7 @@
               type="button"
               class="btn small primary"
               disabled={working}
-              aria-label="Equip {pieceName(waiting)} now"
+              aria-label="Equip now: {pieceName(waiting)}"
               onclick={() => void equip(waiting)}
             >
               Equip now

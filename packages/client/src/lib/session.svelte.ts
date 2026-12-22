@@ -44,7 +44,7 @@ import type {
   ShopBuyInput,
   ShopPickInput,
 } from './api';
-import { forgetSetupAction } from './setup';
+import { forgetSetupAction, rememberInstallations } from './setup';
 import type { SetupAction } from './setup';
 import { playCue } from './sound';
 import { gearTierFor } from './sprites';
@@ -101,6 +101,11 @@ export interface SessionOptions {
   onUnauthorized?: () => void;
   /** What GitHub said when it sent the player back from the App's install page (see `consumeSetupAction`). */
   setupAction?: SetupAction | null;
+  /**
+   * The installation ids the player could see when they came back from GitHub, if a reload remembered them.
+   * Without them the first list the session reads is taken as that moment.
+   */
+  knownInstallations?: readonly number[] | null;
 }
 
 export const DEFAULT_POLL_MS = 15_000;
@@ -183,8 +188,9 @@ export class Session {
   installations = $state.raw<InstallationSummary[]>([]);
   /**
    * `request`: the player asked an administrator to approve the App and is waiting. `install`: GitHub says
-   * the App was just installed, so the list above (read at sign-in) is stale. Null otherwise; a request
-   * ends when an install shows up in the list.
+   * the App was just installed, so the list above (read at sign-in) is stale. Null otherwise. Either ends
+   * when an installation shows up in the list that was not there when the player came back, so someone who
+   * already had an install of their own still sees that they are waiting.
    */
   setupAction = $state<SetupAction | null>(null);
   /** Combat Log rows loaded so far, newest first. */
@@ -215,7 +221,10 @@ export class Session {
 
   readonly #api: Api | null;
   readonly #options: SessionOptions;
-  #refreshing = false;
+  /** The refresh in flight, so a second caller can wait for it instead of starting another. */
+  #inFlight: Promise<void> | null = null;
+  /** The installation ids seen when the player came back from GitHub; null until the first list is read. */
+  #knownInstallations: number[] | null = null;
   #failedRefreshes = 0;
   #levelUpCount = 0;
   /** Bumped whenever a write starts or ends: a read that began under another epoch is stale. */
@@ -239,6 +248,9 @@ export class Session {
     this.#api = api;
     this.#options = options;
     this.setupAction = options.setupAction ?? null;
+    if (this.setupAction !== null && options.knownInstallations) {
+      this.#knownInstallations = [...options.knownInstallations];
+    }
   }
 
   /** The most recent scored row, for Town's last-kill panel (a zero-XP row is not a kill). */
@@ -271,16 +283,30 @@ export class Session {
     }
   }
 
-  /** Re-read the profile and the first log page; rows not seen before become `fresh`. */
-  async refresh(): Promise<void> {
+  /**
+   * Re-read the profile and the first log page; rows not seen before become `fresh`. A call made while a
+   * read is already in the air waits for that read instead of starting another, so its caller sees the
+   * outcome (a "Try now" must not report success before the read it joined has ended).
+   */
+  refresh(): Promise<void> {
+    if (!this.#api || this.status !== 'ready') {
+      return Promise.resolve();
+    }
+    this.#inFlight ??= this.#refreshOnce().finally(() => {
+      this.#inFlight = null;
+    });
+    return this.#inFlight;
+  }
+
+  async #refreshOnce(): Promise<void> {
     const api = this.#api;
-    if (!api || this.status !== 'ready' || this.#refreshing) {
+    if (!api) {
       return;
     }
-    this.#refreshing = true;
     const epoch = this.#epoch;
     try {
-      const needInstallations = this.installations.length === 0;
+      // While someone waits for an installation to show up, the list is read every time.
+      const needInstallations = this.installations.length === 0 || this.setupAction !== null;
       const [me, log, installations] = await Promise.all([
         api.me(),
         api.log(null),
@@ -361,15 +387,25 @@ export class Session {
       if (!sessionEnd(error) && ++this.#failedRefreshes >= UNREACHABLE_AFTER) {
         this.unreachable = true;
       }
-    } finally {
-      this.#refreshing = false;
     }
   }
 
-  /** Take a fresh list of installs; once there is one, nobody is waiting for an administrator any more. */
+  /**
+   * Take a fresh list of installs. The first one read after coming back from GitHub is the baseline; an
+   * installation id that is not in it ends the wait (a request) or the "needs a refresh" note (an install).
+   */
   #adoptInstallations(list: InstallationSummary[]): void {
     this.installations = list;
-    if (list.length > 0 && this.setupAction === 'request') {
+    if (this.setupAction === null) {
+      return;
+    }
+    const ids = list.map((install) => install.installationId);
+    if (this.#knownInstallations === null) {
+      this.#knownInstallations = ids;
+      if (this.setupAction === 'request') {
+        rememberInstallations(ids);
+      }
+    } else if (ids.some((id) => !this.#knownInstallations?.includes(id))) {
       this.setupAction = null;
       forgetSetupAction();
     }

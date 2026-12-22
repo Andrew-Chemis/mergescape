@@ -143,12 +143,17 @@ describe('Forge, starting and collecting orders', () => {
     expect(textOf(note)).toContain('It is not equipped yet, so it adds no Power.');
     // The notice sits in a polite live region, so the prompt is announced with the collect.
     expect(note.closest('[aria-live="polite"]')).not.toBeNull();
-    await fireEvent.click(within(note).getByRole('button', { name: 'Equip Iron Cape now' }));
+    const equipNow = within(note).getByRole('button', { name: 'Equip now: Iron Cape' });
+    // Label in Name: the accessible name starts with what the button says.
+    expect(
+      equipNow.getAttribute('aria-label')?.startsWith(equipNow.textContent?.trim() ?? '?'),
+    ).toBe(true);
+    await fireEvent.click(equipNow);
     await screen.findByText('Iron Cape is on. It counts from your next event.');
     // The piece now worn is the one just collected, not one that was already in the inventory.
     expect(before).not.toContain(worn()?.id);
     // Worn, so the prompt is gone.
-    expect(screen.queryByRole('button', { name: 'Equip Iron Cape now' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Equip now: Iron Cape' })).toBeNull();
     expect(screen.queryByText(/It is not equipped yet/)).toBeNull();
   });
 
@@ -162,7 +167,7 @@ describe('Forge, starting and collecting orders', () => {
     };
     await renderApp({ hash: '#/forge', api });
     await fireEvent.click(screen.getByRole('button', { name: 'Collect Iron Cape' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Equip Iron Cape now' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Equip now: Iron Cape' }));
     expect((await screen.findByRole('alert')).textContent).toContain('Something changed');
   });
 

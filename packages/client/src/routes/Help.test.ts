@@ -95,9 +95,20 @@ describe('Help', () => {
     );
     const data = textOf(region('Export and delete'));
     expect(data).toContain('your id is on');
-    expect(data).toContain('your id from every pull request record');
+    expect(data).toContain('your id from every record we can find');
+    expect(privacyMd).toContain('your id from every record we can find');
+    // The records it cannot find are explained on the Privacy page, which Help links.
+    expect(
+      within(region('Export and delete'))
+        .getByRole('link', { name: 'Privacy' })
+        .getAttribute('href'),
+    ).toBe('#/privacy');
+    expect(textOf(region('Putting the badge in a README'))).toContain('Old Coin');
+    expect(textOf(region('Putting the badge in a README'))).toContain(
+      "login in the picture's title",
+    );
+    expect(textOf(region('Putting the badge in a README'))).not.toContain('and nothing else');
     expect(privacyMd).toContain('off until you turn it on');
-    expect(privacyMd).toContain('your id from every pull request record');
   });
 
   it('links the published scorer and constants, and the repository, on GitHub', async () => {
@@ -186,8 +197,10 @@ describe('For administrators', () => {
     const read = textOf(region('What the App can read'));
     expect(read).toContain('Pull requests: Read');
     expect(read).toMatch(/titles, descriptions and comment text/);
-    expect(read).toContain('Mergescape never uses them');
-    expect(read).toContain('discards');
+    // It also says the permission would allow reading diffs and commits, which Mergescape never requests.
+    expect(read).toContain('files, diffs and commits of pull requests');
+    expect(read).toContain('never requests any of that');
+    expect(read).toContain('drops whatever arrives');
     // README.md says the same about the same code; the normaliser keeps none of those fields.
     expect(readmeMd).toContain('What `Pull requests: Read` can see, honestly.');
     for (const field of ['title', 'body', 'comment', 'login', 'path', 'diff', 'url', 'name']) {
@@ -202,6 +215,10 @@ describe('For administrators', () => {
     expect(cannot).toContain('cannot comment');
     expect(cannot).not.toMatch(/write access|can write/);
     expect(cannot).toContain('Contents');
+    // Pull requests: Read allows diffs and commits, so it must not claim it cannot read them.
+    expect(cannot).not.toMatch(/cannot read your code|cannot read .*commits/);
+    expect(cannot).toContain('diffs and commits described above, which it never requests');
+    expect(cannot).toContain('the rest of your repository');
   });
 
   it('gives the retention periods PRIVACY.md gives', async () => {
@@ -215,15 +232,29 @@ describe('For administrators', () => {
     expect(stored).toContain('A pointer');
     expect(stored).toContain('Repository names are never stored');
     expect(stored).toContain('numeric id');
+    // The login, the webhook-body fingerprint and the credit ledger are on the list too.
+    expect(stored).toContain('GitHub login');
+    expect(stored).toContain('SHA-256');
+    expect(stored).toContain('credit ledger');
   });
 
   it('says what is discarded, how to limit the App and how to remove it', async () => {
     await renderApp({ hash: '#/admins' });
-    expect(textOf(region('What is discarded on arrival'))).toContain('titles and descriptions');
+    const discarded = textOf(region('What is discarded on arrival'));
+    expect(discarded).toContain('titles and descriptions');
+    // The people who have not signed in: the ids that are kept, named.
+    expect(discarded).toContain('author');
+    expect(discarded).toContain('whoever merged it');
+    expect(discarded).toContain('each human reviewer');
+    expect(discarded).toContain('numeric id of the account');
     expect(textOf(region('Limit it to chosen repositories'))).toContain('Only select repositories');
     const remove = textOf(region('Remove it'));
     expect(remove).toContain('Uninstall');
     expect(remove).toContain('not deleted by uninstalling');
+    expect(remove).toContain('every record we can find');
+    expect(
+      within(region('Remove it')).getByRole('link', { name: 'Privacy' }).getAttribute('href'),
+    ).toBe('#/privacy');
     expect(
       within(region('Remove it')).getByRole('link', { name: CONTACT_EMAIL as string }),
     ).toBeTruthy();

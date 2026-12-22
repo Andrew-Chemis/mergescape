@@ -10,6 +10,7 @@ import { CONTACT_EMAIL } from '../lib/settings';
 import { forbidNetwork, renderApp, textOf } from '../test/helpers';
 import cookiesMd from '../../../../COOKIES.md?raw';
 import privacyMd from '../../../../PRIVACY.md?raw';
+import readmeMd from '../../../../README.md?raw';
 import securityMd from '../../../../SECURITY.md?raw';
 import termsMd from '../../../../TERMS.md?raw';
 
@@ -41,7 +42,7 @@ describe('Privacy', () => {
 
   it('uses the plain-words promise from the design, word for word', () => {
     expect(PROMISES.slice(0, 4).join(' ')).toBe(
-      "We never read your code. No file contents, diffs, titles or comment text, ever. We store counts and timestamps only. You can export or delete everything in one click. The App can't write to GitHub.",
+      "We never read your code. Titles, comment text and diffs can arrive with GitHub's notifications; we drop them before anything is saved. We store counts and timestamps only. You can export or delete everything in one click. The App can't write to GitHub.",
     );
   });
 
@@ -267,12 +268,57 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
     }
   });
 
-  it('say that people who have not signed in are discarded, with the review-record exception', async () => {
+  it('say that people who have not signed in are discarded, and name every number kept about them', async () => {
     await renderApp({ hash: '#/privacy' });
     expect(pageText()).toContain('dropped before it is saved');
-    expect(pageText()).toContain('One narrow exception');
     expect(privacyMd).toContain("Activity from people who haven't signed in is discarded");
-    expect(privacyMd).toContain('There is one narrow exception');
+    const others = textOf(screen.getByRole('region', { name: "People who haven't signed in" }));
+    const mdOthers = privacyMd.slice(privacyMd.indexOf("## People who haven't signed in"));
+    for (const [where, text] of [
+      ['Privacy', others],
+      ['PRIVACY.md', mdOthers],
+    ] as const) {
+      // The reviewer, and the author and merger of the pull request, and the installation's account.
+      expect(text, where).toMatch(/exceptions/);
+      expect(text, where).toMatch(/author/);
+      expect(text, where).toMatch(/merged it|merger/);
+      expect(text, where).toMatch(/reviewer/);
+      expect(text, where).toMatch(/account/);
+    }
+    // The promise says so too, on Landing and in PRIVACY.md.
+    expect(PROMISES.join(' ')).toContain('The one trace is their numeric id on a pull request');
+    // The legal reasons name them, not only reviewers.
+    const reasons = textOf(screen.getByRole('region', { name: 'Our legal reasons' }));
+    expect(reasons).toContain('the author, the merger and each reviewer');
+    expect(privacyMd).toContain('the author, the merger and each reviewer');
+  });
+
+  it('list the body fingerprint and the credit ledger (7 days) and the login among the stored data', async () => {
+    await renderApp({ hash: '#/privacy' });
+    const stored = textOf(screen.getByRole('region', { name: 'What we store' }));
+    for (const [where, text] of [
+      ['Privacy', stored],
+      ['PRIVACY.md', privacyMd],
+    ] as const) {
+      expect(text, where).toContain('SHA-256');
+      expect(text, where).toMatch(/credit ledger/);
+      expect(text, where).toContain('GitHub login');
+    }
+    const kept = textOf(screen.getByRole('region', { name: 'How long we keep it' }));
+    expect(kept).toContain('Webhook delivery ids, body fingerprints and the credit ledger');
+    expect(privacyMd).toContain('Webhook delivery ids, body fingerprints and the credit ledger');
+  });
+
+  it('say the App can read pull request diffs and commits in principle, and never asks for them', async () => {
+    await renderApp({ hash: '#/privacy' });
+    const never = textOf(screen.getByRole('region', { name: 'What we never store' }));
+    for (const text of [never, privacyMd]) {
+      expect(text).toContain('diffs and commits');
+      expect(text).toContain('never asks for them');
+    }
+    for (const doc of [readmeMd, securityMd]) {
+      expect(doc).toMatch(/diffs and commits|diffs, commits/);
+    }
   });
 
   it('Terms and TERMS.md agree on the age, the as-is terms, the satire line and the governing law', async () => {
@@ -366,7 +412,9 @@ describe('the session-storage word', () => {
       expect(textOf(screen.getByRole('main')), hash).toContain('session storage');
       view.unmount();
     }
-    expect(privacyMd).toContain('one more word lives in session storage until you close the tab');
-    expect(cookiesMd).toContain('one word in session storage, which goes when you close the tab');
+    expect(privacyMd).toContain('lives in session storage until you close the tab');
+    expect(cookiesMd).toContain(
+      'one short note in session storage, which goes when you close the tab',
+    );
   });
 });

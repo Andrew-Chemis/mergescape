@@ -141,7 +141,7 @@
               GitHub still counts.
             </p>
             <button type="button" class="btn small" disabled={trying} onclick={() => void tryNow()}>
-              Try now
+              {trying ? 'Trying…' : 'Try now'}
             </button>
           </div>
         {/if}

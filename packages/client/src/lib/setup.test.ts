@@ -4,7 +4,13 @@
  * with the installation id, which is never kept.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { consumeSetupAction, forgetSetupAction, SETUP_KEY } from './setup';
+import {
+  consumeSetupAction,
+  forgetSetupAction,
+  rememberedInstallations,
+  rememberInstallations,
+  SETUP_KEY,
+} from './setup';
 
 function visit(path: string): void {
   window.history.replaceState(null, '', path);
@@ -86,6 +92,71 @@ describe('consumeSetupAction', () => {
       expect(where()).toBe('/');
       expect(consumeSetupAction()).toBeNull();
       expect(() => forgetSetupAction()).not.toThrow();
+    } finally {
+      if (real) Object.defineProperty(window, 'sessionStorage', real);
+    }
+  });
+});
+
+describe('the installation ids a waiting request remembers', () => {
+  it('keeps the ids the api showed beside the request, and reads them back after a reload', () => {
+    visit('/?setup_action=request');
+    consumeSetupAction();
+    expect(rememberedInstallations()).toBeNull();
+    rememberInstallations([11, 22]);
+    expect(window.sessionStorage.getItem(SETUP_KEY)).toBe('request:11,22');
+    expect(consumeSetupAction()).toBe('request');
+    expect(rememberedInstallations()).toEqual([11, 22]);
+    rememberInstallations([]);
+    expect(rememberedInstallations()).toEqual([]);
+    expect(consumeSetupAction()).toBe('request');
+  });
+
+  it('starts over when the player comes back from GitHub with a new request, and ends with the request', () => {
+    visit('/?setup_action=request');
+    consumeSetupAction();
+    rememberInstallations([11]);
+    visit('/?installation_id=5&setup_action=request');
+    consumeSetupAction();
+    expect(rememberedInstallations()).toBeNull();
+    rememberInstallations([11]);
+    forgetSetupAction();
+    expect(rememberedInstallations()).toBeNull();
+    expect(window.sessionStorage.getItem(SETUP_KEY)).toBeNull();
+  });
+
+  it('writes nothing when no request is waiting (an install is never remembered)', () => {
+    visit('/?setup_action=install');
+    consumeSetupAction();
+    rememberInstallations([11]);
+    expect(window.sessionStorage.getItem(SETUP_KEY)).toBeNull();
+    expect(rememberedInstallations()).toBeNull();
+  });
+
+  it.each(['request:', 'request:1,,2', 'request:abc', 'request:1;2', 'install:1', 'requests:1'])(
+    'ignores a damaged value %j',
+    (value) => {
+      window.sessionStorage.setItem(SETUP_KEY, value);
+      if (value === 'request:') {
+        expect(rememberedInstallations()).toEqual([]);
+        return;
+      }
+      expect(rememberedInstallations()).toBeNull();
+      expect(consumeSetupAction()).toBeNull();
+    },
+  );
+
+  it('does not throw when storage is blocked', () => {
+    const real = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new Error('blocked');
+      },
+    });
+    try {
+      expect(() => rememberInstallations([1])).not.toThrow();
+      expect(rememberedInstallations()).toBeNull();
     } finally {
       if (real) Object.defineProperty(window, 'sessionStorage', real);
     }

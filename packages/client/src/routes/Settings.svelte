@@ -216,18 +216,22 @@
             </li>
           {/each}
         </ul>
-      {:else if session.setupAction === 'request' && !me.accessStale}
-        <p>
-          <b>Waiting for an administrator to approve.</b> The App is not installed anywhere yet.
+      {:else if !(session.setupAction === 'request' && !me.accessStale)}
+        <p>The App is not installed anywhere yet, so nothing can wake your character.</p>
+      {/if}
+      {#if session.setupAction === 'request' && !me.accessStale}
+        <p class="waiting" role="status">
+          <b>Waiting for an administrator to approve.</b>
+          {session.installations.length > 0
+            ? 'The installation you asked for is not in the list yet.'
+            : 'The App is not installed anywhere yet.'}
           <a href="#/admins">Send them this page</a> so they can see what they are agreeing to.
         </p>
-      {:else}
-        <p>The App is not installed anywhere yet, so nothing can wake your character.</p>
       {/if}
       {#if session.setupAction === 'install' && !me.accessStale}
         <p class="waiting" role="status">
-          GitHub says the App was just installed. Mergescape reads where it is installed when you
-          sign in, so it needs a refresh to see it.
+          GitHub says the App was just installed. If the new installation is not listed above, use
+          Refresh from GitHub.
         </p>
       {/if}
       <p class="row links">
@@ -262,10 +266,11 @@
     <section class="panel" aria-labelledby="badge-heading">
       <h2 id="badge-heading">README badge</h2>
       <p>
-        The badge you can put in a README shows your level, Vocation, Renown and the Feats you
-        pinned to anyone who knows your GitHub login. It is off until you turn it on. While it is
-        off, the same address shows a neutral "unranked" badge, exactly as it does for a login that
-        has never played.
+        The badge you can put in a README shows your level, Vocation and Renown, the Feats you
+        pinned and the Old Coin if you found it. Your GitHub login is in the picture's title, so it
+        is part of what anyone who knows your login can read. It is off until you turn it on. While
+        it is off, the same address shows a neutral "unranked" badge, exactly as it does for a login
+        that has never played.
       </p>
       <Switch
         id="badge-switch"
@@ -281,8 +286,8 @@
             Your badge is on, so it is public. It can take up to 6 hours to change in places that
             have already loaded it.
           {:else}
-            Your badge is off. Turn it on to show it. It can take up to 6 hours to change in places
-            that have already loaded it.
+            Your badge is off. Turn it on to show it. After you do, an older copy can still be shown
+            for up to 6 hours in places that have already loaded it.
           {/if}
         </p>
         {#if badgeError}
@@ -293,29 +298,32 @@
       <div class="block">
         <h3>Put it in your README</h3>
         {#if preview && snippet}
-          <p class="dim small">
-            {#if badgePublic}
-              This is your badge, loaded live.
-            {:else}
-              Your badge is off, so this address shows the neutral "unranked" badge. That is how it
-              should look until you turn the badge on above.
-            {/if}
-            Changes can take up to 6 hours to show.
-          </p>
-          <p class="preview">
-            {#if previewFailed}
-              <span class="dim small">The preview did not load. The snippet below still works.</span
-              >
-            {:else}
-              <img
-                src={preview}
-                alt={badgePublic
-                  ? 'Your Mergescape badge, as it appears in a README'
-                  : 'The neutral "unranked" badge, shown because your badge is off'}
-                onerror={() => (previewFailed = true)}
-              />
-            {/if}
-          </p>
+          {#if badgePublic}
+            <p class="dim small">
+              This is your badge. If it still reads "unranked" just after you turned it on, an older
+              copy is being shown: it can take up to 6 hours to change.
+            </p>
+            <p class="preview">
+              {#if previewFailed}
+                <span class="dim small"
+                  >The preview did not load. The snippet below still works.</span
+                >
+              {:else}
+                <img
+                  src={preview}
+                  alt="Your Mergescape badge, as it appears in a README"
+                  onerror={() => (previewFailed = true)}
+                />
+              {/if}
+            </p>
+          {:else}
+            <p class="dim small">
+              Your badge is off, so this address shows the neutral "unranked" badge. The preview is
+              not loaded while the badge is off, because a copy of "unranked" kept in a cache would
+              be shown for a while after you turn the badge on. Turn it on above to see it. The
+              snippet below is ready to paste either way.
+            </p>
+          {/if}
           <label for="badge-markdown">Markdown for your README</label>
           <textarea
             id="badge-markdown"
@@ -432,8 +440,9 @@
         {#if !confirming}
           <p class="dim small">
             This removes your character, your Combat Log, your runs, gold, Charms and Pledges. Your
-            id comes off every pull request record: a record nobody else is on is deleted, and one
-            that others are on keeps its facts for them, without your id or your reviews. It cannot
+            id comes off every record we can find: a record nobody else is on is deleted, and one
+            that others are on keeps its facts for them, without your id or your reviews. A few
+            records cannot be found from your side; <a href="#/privacy">Privacy</a> says which. It cannot
             be undone.
           </p>
           <p class="row">

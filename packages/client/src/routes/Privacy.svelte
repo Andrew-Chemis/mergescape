@@ -33,16 +33,17 @@
     <p>Only numbers, ids and times. That is the complete list.</p>
     <ul>
       <li>
-        <b>You:</b> your numeric GitHub id and your login, learned once when you sign in, the ids of the
-        App installations you can see, plus the game state they earn: experience, gold, Charms, Pledges,
-        Vouchers, kills, weekly runs, supplies and expeditions.
+        <b>You:</b> your numeric GitHub id and your GitHub login, learned once when you sign in, the ids
+        of the App installations you can see, plus the game state they earn: experience, gold, Charms,
+        Pledges, Vouchers, kills, weekly runs, supplies and expeditions.
       </li>
       <li>
         <b>Pull requests:</b> the repository's numeric id and whether it is private, the pull request
-        number, the author's and the merger's numeric ids, when it was opened, merged or closed, whether
-        it is a draft, whether it targets the default branch, lines added and deleted, files changed,
-        commits, and how many review rounds and pushes it saw. Each record also holds the time after which
-        it is removed and the ids of the players who have a pointer to it.
+        number, the author's and the merger's numeric ids (even if they never signed in, when a player
+        is on the pull request), when it was opened, merged or closed, whether it is a draft, whether
+        it targets the default branch, lines added and deleted, files changed, commits, and how many review
+        rounds and pushes it saw. Each record also holds the time after which it is removed and the ids
+        of the players who have a pointer to it.
       </li>
       <li>
         <b>Pointers:</b> for each pull request record your id is on, one small note in your own data with
@@ -67,8 +68,11 @@
         <b>A summary of last week:</b> XP, acts cleared, the Boss, merges and reviews.
       </li>
       <li>
-        <b>Plumbing:</b> the App installations and the repositories they cover, webhook delivery ids so
-        nothing is counted twice, a one-time sign-in code, and anonymous counters with no person attached.
+        <b>Plumbing:</b> the App installations (with the numeric id of the account each belongs to) and
+        the repositories they cover, webhook delivery ids, a SHA-256 fingerprint of each webhook body
+        and a credit ledger (the week, XP and Combat Log row each credited event earned), all so nothing
+        is counted twice and kept 7 days, a one-time sign-in code, and anonymous counters with no person
+        attached.
       </li>
     </ul>
   </LegalSection>
@@ -78,7 +82,9 @@
       <li>
         Code, diffs, file paths, pull request titles or descriptions, and the text of any comment.
         GitHub's notifications can carry some of these; our code keeps a short list of allowed
-        numbers and drops the rest before anything is saved.
+        numbers and drops the rest before anything is saved. A review comment, for one, carries the
+        lines of code it was left on. The App's permission to read pull requests would also let it
+        fetch their files, diffs and commits from GitHub; Mergescape never asks for them.
       </li>
       <li>
         Your GitHub access token. Signing in uses it once to learn who you are and then throws it
@@ -93,8 +99,8 @@
       <li>Payment details. There is nothing to buy.</li>
     </ul>
     <p class="dim">
-      The App asks GitHub for read-only access to pull request metadata. It cannot comment, merge,
-      push or change anything.
+      The App has read-only access to pull requests. It cannot comment, merge, push or change
+      anything.
     </p>
   </LegalSection>
 
@@ -120,11 +126,12 @@
         badge is that service.
       </li>
       <li>
-        <b>Legitimate interest.</b> First, the numeric ids of reviewers who have not signed in, on the
-        record of a pull request that a player is on: some rules need to know that a review happened.
-        It is a number and not a name, it is dropped after 365 days, and it affects the reviewer little.
-        Second, security and running the service: error logs, anonymous counters and the checks that stop
-        a repeated delivery or sign-in.
+        <b>Legitimate interest.</b> First, the numeric ids of people who have not signed in (the author,
+        the merger and each reviewer of a pull request that a player is on, and the account an installation
+        belongs to): some rules need to know that a review or a merge happened. It is a number and not
+        a name, it is dropped after 365 days, and it affects the reviewer little. Second, security and
+        running the service: error logs, anonymous counters and the checks that stop a repeated delivery
+        or sign-in.
       </li>
       <li>
         If you object to either, say so through the contact options below, and the record can be
@@ -154,8 +161,8 @@
         event on the pull request, then deleted automatically; or sooner, when you delete everything.
       </li>
       <li>
-        <b>Webhook delivery ids:</b> 7 days; those noted on a pull request record stay as long as
-        that record does. <b>Sign-in codes:</b> 10 minutes.
+        <b>Webhook delivery ids, body fingerprints and the credit ledger:</b> 7 days; delivery ids
+        noted on a pull request record stay as long as that record does. <b>Sign-in codes:</b> 10 minutes.
       </li>
       <li><b>Sign-in sessions:</b> 7 days. <b>Server logs:</b> 14 days, errors only.</li>
       <li><b>The public badge:</b> up to 6 hours in caches after a change.</li>
@@ -171,12 +178,14 @@
       problems.
     </p>
     <p class="dim">
-      One narrow exception: some rules (the party bonus, solo kills and the Riposte) need to know
-      that a review happened. When a player who has signed in wrote, merged or reviewed a pull
-      request, its shared record also notes each human review on it: the reviewer's numeric id, the
-      verdict, the time and the number of inline comments, even if that reviewer never signed in. It
-      is a number, not a name, and it goes when that pull request record does: 365 days after the
-      last event on the pull request at the latest.
+      Narrow exceptions, all of them numbers and never names: some rules (the party bonus, solo
+      kills and the Riposte) need to know that a review or a merge happened. When a player who has
+      signed in wrote, merged or reviewed a pull request, its shared record also keeps the numeric
+      id of its author and of whoever merged it, and notes each human review on it (the reviewer's
+      numeric id, the verdict, the time and the number of inline comments), even if those people
+      never signed in. They go when that pull request record does: 365 days after the last event on
+      the pull request at the latest. An installation record also keeps the numeric id of the
+      account it belongs to, until the App is removed.
     </p>
     <p class="dim">
       If you sign in later and delete your data, your id is taken off every record we can find
@@ -196,8 +205,8 @@
       </li>
       <li>
         <b>Delete:</b> one button in <a href="#/settings">Settings</a> removes your character and your
-        id from every pull request record. A record nobody else is on is deleted. One that others are
-        on keeps its facts for them, with your id replaced by a neutral value and your reviews and comment
+        id from every record we can find. A record nobody else is on is deleted. One that others are on
+        keeps its facts for them, with your id replaced by a neutral value and your reviews and comment
         records removed. The next time you sign in you start again at level 1.
       </li>
       <li>
@@ -221,8 +230,9 @@
         strictly necessary one the server sets for ten minutes while you sign in. Your sign-in
         token, the week the Mogul reveal last played, the last week's summary you dismissed and your
         choices live in your browser's local storage on this device. While you wait for an
-        administrator to approve the App, one more word lives in session storage until you close the
-        tab. See the
+        administrator to approve the App, one more short note (the word "request" and the numeric
+        ids of the installations you could see) lives in session storage until you close the tab.
+        See the
         <a href="#/cookies">Cookies</a> page.
       </li>
       <li>
@@ -263,16 +273,18 @@
     <p>
       If you put the Mergescape badge in a README it is a public image: anyone who knows your GitHub
       login can see your level, Vocation and Renown, the small icons of the (up to three) Feats you
-      chose to pin, and the Old Coin if you found it, and nothing else.
+      chose to pin, and the Old Coin if you found it. Your GitHub login is in the picture's title,
+      which a screen reader announces. It shows nothing else.
     </p>
     <p>
       <b>It is off until you turn it on.</b> The switch "Show my badge publicly" in
       <a href="#/settings">Settings</a> starts off. Off, the address shows the neutral "unranked" badge
       that a login nobody has used gets, so it does not even show that you play. Turn it on and it shows
-      what is described above; turn it off again and it goes back. Places that have already loaded the
-      picture can keep it for up to 6 hours. The choice is stored with your profile, and the public badge
-      reads it together with the fields above. After you delete your data the badge also shows the neutral
-      "unranked" badge.
+      what is described above; turn it off again and it goes back. Our own servers keep the neutral badge
+      for 5 minutes, but places that have already loaded a picture, such as GitHub's image cache, can
+      keep it for up to 6 hours, so after you turn the badge on an older copy can show for up to 6 hours.
+      The choice is stored with your profile, and the public badge reads it together with the fields above.
+      After you delete your data the badge also shows the neutral "unranked" badge.
     </p>
   </LegalSection>
 

@@ -127,8 +127,9 @@
     <p>
       Settings has a README badge section with a preview and a snippet you can copy into your
       README. The badge is off until you turn it on, and while it is off it reads "unranked", like a
-      login that has never played. Turned on, it shows your level, Vocation, Renown and the Feats
-      you pinned, and nothing else. It can take up to 6 hours to change.
+      login that has never played. Turned on, it shows your level, Vocation and Renown, the Feats
+      you pinned and the Old Coin if you found it, and your GitHub login in the picture's title.
+      Pictures are kept in caches, so a change can take up to 6 hours to show.
     </p>
   </LegalSection>
 
@@ -136,8 +137,8 @@
     <p>
       Settings has <b>Export JSON</b> and <b>Delete everything</b>. Export downloads your own data
       and the pull request records your id is on (anyone else's id shows as "someone else"). Delete
-      removes your character and your id from every pull request record, and cannot be undone. The
-      <a href="#/privacy">Privacy</a> page has the details.
+      removes your character and your id from every record we can find, and cannot be undone. The
+      <a href="#/privacy">Privacy</a> page says which records those are and what can be left.
     </p>
   </LegalSection>
 

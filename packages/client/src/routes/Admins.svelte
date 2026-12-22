@@ -52,11 +52,12 @@
     </p>
     <p>
       <b>To be honest about the permission:</b> <i>Pull requests: Read</i> is wide. GitHub's deliveries
-      for these events carry pull request titles, descriptions and comment text, and the permission would
-      let an App fetch them. Mergescape never uses them. The code discards them the moment a delivery
-      arrives, before anything is scored or stored, and a second guard refuses to write any field that
-      is not on a short list. Both are public and tested. That is a promise about this code, which is
-      why the code is open.
+      for these events carry pull request titles, descriptions and comment text, and a review comment
+      carries the lines of code it was left on. The permission would also let an App read the files, diffs
+      and commits of pull requests through GitHub's API. Mergescape never requests any of that, and it
+      drops whatever arrives with a delivery before anything is scored or stored. A second guard refuses
+      to write any field that is not on a short list. Both are public and tested. That is a promise about
+      this code, which is why the code is open.
     </p>
   </LegalSection>
 
@@ -67,8 +68,9 @@
         setting.
       </li>
       <li>
-        It does not ask for Contents, Issues, Discussions or Members, so it cannot read your code,
-        branches, commits, issues or the list of people in your organization.
+        It does not ask for Contents, Issues, Discussions or Members. Apart from the pull request
+        diffs and commits described above, which it never requests, it cannot read the rest of your
+        repository's code, your issues or the list of people in your organization.
       </li>
       <li>
         It does not use the App's own credentials to look at your repositories or pull requests. It
@@ -79,7 +81,10 @@
   </LegalSection>
 
   <LegalSection id="stored" title="What is stored, and for how long">
-    <p>Only numbers, ids and times, and only for people who have signed in to the game:</p>
+    <p>
+      Only numbers, ids and times. These belong to people who have signed in to the game, with the
+      exceptions named below:
+    </p>
     <ul>
       <li>
         <b>A pull request:</b> the repository's numeric id and whether it is private, the pull request
@@ -96,7 +101,19 @@
         <b>The installation:</b> its id, the account id it belongs to, the repository ids it covers and
         whether it is suspended. Kept until the App is removed, then deleted shortly afterwards.
       </li>
+      <li>
+        <b>The player:</b> their numeric GitHub id and their GitHub login, learned when they sign in,
+        and the game state they earn. Kept until they delete it.
+      </li>
       <li><b>A delivery's id:</b> so nothing is counted twice. Kept for 7 days.</li>
+      <li>
+        <b>A fingerprint of each delivery's body</b> (a SHA-256 hash, not the body itself), so that the
+        same delivery sent again under a new id is not counted twice. Kept for 7 days.
+      </li>
+      <li>
+        <b>A credit ledger</b> for each delivery: the week, the XP and the Combat Log row that each credited
+        player's event earned, so that a retry does not score it twice. Kept for 7 days.
+      </li>
       <li>
         <b>A pointer</b> in each player's own data to each pull request they are on (the repository id,
         the pull request number and the reasons already explained to them). It lets a player's deletion
@@ -121,11 +138,13 @@
         out of each delivery and drops everything else.
       </li>
       <li>
-        Everything about people who have not signed in to the game. Their activity earns nobody
-        anything and creates no record. The one narrow exception is a review on a pull request that
-        a signed-in player is part of: its reviewer's numeric id, verdict, time and comment count
-        are kept as a number, never a name, and go with the pull request record, 365 days after its
-        last event at the latest.
+        Nearly everything about people who have not signed in to the game. Their activity earns
+        nobody anything and creates no profile. There are three narrow exceptions, all of them
+        numbers and never names. When a signed-in player is on a pull request, its record also keeps
+        the numeric id of its author and of whoever merged it, and of each human reviewer with the
+        verdict, time and comment count of their review, even if they never signed in; they go with
+        the pull request record, 365 days after its last event at the latest. And an installation
+        record keeps the numeric id of the account it belongs to, until the App is removed.
       </li>
       <li>Bot accounts earn nothing, and a bot's review is never recorded.</li>
       <li>Webhook payloads are never logged.</li>
@@ -152,9 +171,10 @@
     </p>
     <p>
       What was already stored is not deleted by uninstalling. Each player can delete their own data
-      in the game: their id comes off every pull request record they are on, and a record nobody
-      else is on is deleted. Every pull request record is deleted automatically 365 days after its
-      last event at the latest.
+      in the game: their id comes off every record we can find, and a record nobody else is on is
+      deleted. A few records cannot be found from the player's side, and keep an id until they
+      expire: see <a href="#/privacy">Privacy</a>. Every pull request record is deleted
+      automatically 365 days after its last event at the latest.
     </p>
     <ContactLine lead="If you need records removed sooner, email" />
   </LegalSection>

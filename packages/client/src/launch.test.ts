@@ -149,7 +149,7 @@ describe('Town: waiting for approval and a stale connection (F-08)', () => {
     expect(note).not.toBeNull();
     expect(
       within(note as HTMLElement)
-        .getByRole('link', { name: 'Refresh from GitHub' })
+        .getByRole('link', { name: 'refresh from GitHub' })
         .getAttribute('href'),
     ).toBe(SIGN_IN);
   });
@@ -163,7 +163,7 @@ describe('Town: one notice at a time', () => {
       me: { accessStale: true },
       session: { setupAction: 'install' },
     });
-    expect(screen.getByRole('heading', { name: 'Your connection needs a refresh' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Some of your work was not counted' })).toBeTruthy();
     expect(
       screen.queryByRole('region', { name: 'Install Mergescape on your repositories' }),
     ).toBeNull();
@@ -179,14 +179,14 @@ describe('Town: one notice at a time', () => {
     });
     expect(screen.queryByText(/Waiting for an administrator/)).toBeNull();
     expect(
-      screen.getAllByRole('heading', { name: 'Your connection needs a refresh' }),
+      screen.getAllByRole('heading', { name: 'Some of your work was not counted' }),
     ).toHaveLength(1);
   });
 
   it('keeps the install panel, and no connection notice, when nothing was dropped', async () => {
     await renderApp({ variant: 'noinstall', me: { accessStale: false } });
     expect(installPanel()).toBeTruthy();
-    expect(screen.queryByText('Your connection needs a refresh')).toBeNull();
+    expect(screen.queryByText('Some of your work was not counted')).toBeNull();
   });
 
   it('puts the unreachable notice beside the connection notice without contradicting it', async () => {
@@ -207,7 +207,7 @@ describe('Town: one notice at a time', () => {
     await session.refresh();
     expect(await screen.findByText(/cannot be reached/)).toBeTruthy();
     expect(
-      screen.getAllByRole('heading', { name: 'Your connection needs a refresh' }),
+      screen.getAllByRole('heading', { name: 'Some of your work was not counted' }),
     ).toHaveLength(1);
   });
 });
@@ -292,5 +292,157 @@ describe('the notice when the game cannot be reached (F-56)', () => {
     await session.refresh();
     expect(screen.queryByText(/cannot be reached/)).toBeNull();
     expect(screen.getByText('Your session ended. Sign in again to carry on.')).toBeTruthy();
+  });
+});
+
+describe('the setup notices end only when a new installation appears (Requirement 10.17)', () => {
+  const mine = { installationId: 11, accountId: 1, repoCount: 2, suspended: false };
+  const theirs = { installationId: 22, accountId: 2, repoCount: 5, suspended: false };
+
+  /** An api whose list of installations is whatever the test says it is now. */
+  function listed(state: { list: (typeof mine)[] }): Api {
+    const base = createFixtureApi({ now: NOW });
+    return {
+      ...base,
+      async installations() {
+        return { installations: [...state.list] };
+      },
+    };
+  }
+
+  it('keeps saying a request is waiting for someone who already has an install of their own', async () => {
+    const state = { list: [mine] };
+    const { session } = await renderApp({
+      api: listed(state),
+      session: { setupAction: 'request' },
+    });
+    const note = screen.getByText('Waiting for an administrator to approve.');
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    // Reading the same list again changes nothing.
+    await session.refresh();
+    expect(session.setupAction).toBe('request');
+    expect(screen.getByText('Waiting for an administrator to approve.')).toBeTruthy();
+    // The new installation ends it, on Town and in the stored note.
+    state.list = [mine, theirs];
+    await session.refresh();
+    await waitFor(() => expect(session.setupAction).toBeNull());
+    expect(screen.queryByText(/Waiting for an administrator/)).toBeNull();
+    expect(window.sessionStorage.getItem('mergescape.setup')).toBeNull();
+  });
+
+  it('says the same in Settings beside the list, and stops when the new installation shows up', async () => {
+    const state = { list: [mine] };
+    const { session } = await renderApp({
+      hash: '#/settings',
+      api: listed(state),
+      session: { setupAction: 'request' },
+    });
+    const panel = screen.getByRole('region', { name: 'Installations' });
+    expect(within(panel).getAllByText(/Installation/).length).toBeGreaterThan(0);
+    expect(within(panel).getByText('Waiting for an administrator to approve.')).toBeTruthy();
+    expect(within(panel).queryByText(/not installed anywhere/)).toBeNull();
+    state.list = [mine, theirs];
+    await session.refresh();
+    await waitFor(() =>
+      expect(within(panel).queryByText('Waiting for an administrator to approve.')).toBeNull(),
+    );
+  });
+
+  it('clears the "needs a refresh" note on Town when an installation that was not there appears', async () => {
+    const state = { list: [mine] };
+    const { session } = await renderApp({
+      api: listed(state),
+      signInHref: SIGN_IN,
+      session: { setupAction: 'install' },
+    });
+    expect(screen.getByText(/You just changed what is connected on GitHub/)).toBeTruthy();
+    await session.refresh();
+    expect(screen.getByText(/You just changed what is connected on GitHub/)).toBeTruthy();
+    state.list = [theirs, mine];
+    await session.refresh();
+    await waitFor(() =>
+      expect(screen.queryByText(/You just changed what is connected/)).toBeNull(),
+    );
+    expect(session.setupAction).toBeNull();
+  });
+
+  it('clears the "just installed" line in Settings the same way', async () => {
+    const state = { list: [mine] };
+    const { session } = await renderApp({
+      hash: '#/settings',
+      api: listed(state),
+      signInHref: SIGN_IN,
+      session: { setupAction: 'install' },
+    });
+    expect(screen.getByText(/GitHub says the App was just installed/)).toBeTruthy();
+    state.list = [mine, theirs];
+    await session.refresh();
+    await waitFor(() =>
+      expect(screen.queryByText(/GitHub says the App was just installed/)).toBeNull(),
+    );
+  });
+
+  it('does not end on an installation that was already known, or on one that went away', async () => {
+    const state = { list: [mine, theirs] };
+    const { session } = await renderApp({
+      api: listed(state),
+      session: { setupAction: 'request', knownInstallations: [11, 22] },
+    });
+    state.list = [theirs];
+    await session.refresh();
+    state.list = [theirs, mine];
+    await session.refresh();
+    expect(session.setupAction).toBe('request');
+  });
+
+  it('uses the ids a reload remembered, so an installation approved while the page was closed counts', async () => {
+    const state = { list: [mine, theirs] };
+    const { session } = await renderApp({
+      api: listed(state),
+      session: { setupAction: 'request', knownInstallations: [11] },
+    });
+    expect(session.setupAction).toBeNull();
+  });
+
+  it('remembers the first list for a reload, as the ids the api gave and nothing else', async () => {
+    window.sessionStorage.setItem('mergescape.setup', 'request');
+    const state = { list: [mine] };
+    await renderApp({ api: listed(state), session: { setupAction: 'request' } });
+    expect(window.sessionStorage.getItem('mergescape.setup')).toBe('request:11');
+  });
+});
+
+describe('"Try now" joins a refresh that is already running (F-56)', () => {
+  it('waits for the read in flight, says it is trying, and does not start a second read', async () => {
+    const base = createFixtureApi({ now: NOW });
+    const state = { down: false, hold: null as null | { fail: () => void } };
+    const me = vi.fn(async () => {
+      if (state.hold) {
+        await new Promise<void>((resolve) => (state.hold = { fail: resolve }));
+        throw new ApiError(0, 'Could not reach the server.');
+      }
+      if (state.down) throw new ApiError(0, 'Could not reach the server.');
+      return base.me();
+    });
+    const { session } = await renderApp({ api: { ...base, me } as Api });
+    state.down = true;
+    await session.refresh();
+    await session.refresh();
+    const tryNow = await screen.findByRole('button', { name: 'Try now' });
+    // A poll's read is in the air when the player presses the button.
+    state.hold = { fail: () => {} };
+    const poll = session.refresh();
+    const before = me.mock.calls.length;
+    await fireEvent.click(tryNow);
+    const trying = await screen.findByRole('button', { name: 'Trying…' });
+    expect((trying as HTMLButtonElement).disabled).toBe(true);
+    // The button is still waiting: the joined read has not ended.
+    expect(screen.getByRole('button', { name: 'Trying…' })).toBeTruthy();
+    state.hold.fail();
+    await poll;
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try now' })).toBeTruthy());
+    // One read answered both: the click did not start another.
+    expect(me.mock.calls.length).toBe(before);
+    expect(session.unreachable).toBe(true);
   });
 });

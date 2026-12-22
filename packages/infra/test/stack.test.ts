@@ -495,6 +495,9 @@ describe('the badge distribution (Requirement 11.2)', () => {
     expect(cache['DefaultTTL']).toBe(21600);
     expect(cache['MaxTTL']).toBe(86400);
     expect(cache['MinTTL']).toBe(0);
+    // The api sends 5 minutes (300 s) for the neutral unranked badge; CloudFront honours that only inside this range.
+    expect(300).toBeGreaterThanOrEqual(cache['MinTTL'] as number);
+    expect(300).toBeLessThanOrEqual(cache['MaxTTL'] as number);
     expect(cache['ParametersInCacheKeyAndForwardedToOrigin']).toMatchObject({
       CookiesConfig: { CookieBehavior: 'none' },
       HeadersConfig: { HeaderBehavior: 'none' },

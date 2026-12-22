@@ -337,7 +337,7 @@ describe('axe-core finds no violations in the launch states', () => {
   it('Forge with the equip prompt after a collect', async () => {
     await renderApp({ hash: '#/forge' });
     await fireEvent.click(screen.getByRole('button', { name: 'Collect Iron Cape' }));
-    await screen.findByRole('button', { name: 'Equip Iron Cape now' });
+    await screen.findByRole('button', { name: 'Equip now: Iron Cape' });
     await expectAccessible();
   });
 });

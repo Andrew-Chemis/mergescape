@@ -139,10 +139,15 @@
           </p>
         {/if}
       </section>
+    {:else if session.setupAction === 'request'}
+      <p class="note" role="status">
+        <b>Waiting for an administrator to approve.</b> What you asked for is not connected yet.
+        <a href="#/admins">Send them this page</a> so they can see what they are agreeing to.
+      </p>
     {:else if session.setupAction === 'install' && signInHref}
       <p class="note" role="status">
-        You just changed what is connected on GitHub. <a href={signInHref}>Refresh from GitHub</a> so
-        Mergescape can see it.
+        You just changed what is connected on GitHub. If it is not listed in
+        <a href="#/settings">Settings</a>, <a href={signInHref}>refresh from GitHub</a>.
       </p>
     {/if}
 

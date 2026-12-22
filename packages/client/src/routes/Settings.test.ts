@@ -70,7 +70,8 @@ describe('Settings: the README badge (Requirement 11.4)', () => {
     const panel = screen.getByRole('region', { name: 'README badge' });
     expect(badgeSwitch().checked).toBe(true);
     const text = textOf(panel);
-    expect(text).toContain('level, Vocation, Renown and the Feats you pinned');
+    expect(text).toContain('level, Vocation and Renown, the Feats you pinned and the Old Coin');
+    expect(text).toContain("login is in the picture's title");
     expect(text).toContain('neutral "unranked" badge');
     expect(text).toContain('It is off until you turn it on.');
     expect(text).toContain('Your badge is on, so it is public.');
@@ -492,7 +493,9 @@ describe('Settings: the badge, ready to paste (F-37)', () => {
       `[![Mergescape](${ORIGIN}/badge/octo-dev.svg)](${window.location.origin}/)`,
     );
     expect((field() as HTMLTextAreaElement).readOnly).toBe(true);
-    expect(textOf(badgeBlock())).toContain('Changes can take up to 6 hours to show.');
+    // Not "loaded live": a picture in a cache can be older than the profile.
+    expect(textOf(badgeBlock())).not.toContain('loaded live');
+    expect(textOf(badgeBlock())).toContain('it can take up to 6 hours to change');
   });
 
   it('copies the snippet, and says so on the page', async () => {
@@ -523,25 +526,42 @@ describe('Settings: the badge, ready to paste (F-37)', () => {
     expect(screen.queryByText(/Copied\./)).toBeNull();
   });
 
-  it('explains the "unranked" preview while the badge is off, as it is for a new profile', async () => {
+  it('does not load the badge while it is off, and explains in words, as for a new profile', async () => {
     vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
     await settings({ me: { badgePublic: false } });
     const text = textOf(badgeBlock());
     expect(text).toContain(
-      'Your badge is off, so this address shows the neutral "unranked" badge. That is how it should look until you turn the badge on above.',
+      'Your badge is off, so this address shows the neutral "unranked" badge.',
     );
-    expect(text).toContain('up to 6 hours');
-    // The picture says what it is, instead of looking like a broken preview.
-    expect(within(badgeBlock()).getByRole('img').getAttribute('alt')).toBe(
-      'The neutral "unranked" badge, shown because your badge is off',
-    );
+    expect(text).toContain('The preview is not loaded while the badge is off');
+    // No request at all for the picture: it would leave an "unranked" copy in the caches.
+    expect(within(badgeBlock()).queryByRole('img')).toBeNull();
+    expect(document.querySelector(`img[src^="${ORIGIN}"]`)).toBeNull();
+    // The snippet is still there to paste.
     expect(field()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy Markdown' })).toBeTruthy();
+    expect(textOf(screen.getByRole('region', { name: 'README badge' }))).toContain(
+      'After you do, an older copy can still be shown for up to 6 hours',
+    );
+  });
+
+  it('starts loading the picture once the badge is turned on, and stops again when it is turned off', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
+    await settings({ me: { badgePublic: false, login: 'Octo-Dev' } });
+    expect(within(badgeBlock()).queryByRole('img')).toBeNull();
+    await fireEvent.click(badgeSwitch());
+    const image = await within(badgeBlock()).findByRole('img');
+    expect(image.getAttribute('src')).toBe(`${ORIGIN}/badge/octo-dev.svg`);
+    expect(textOf(badgeBlock())).toContain('an older copy is being shown');
+    await fireEvent.click(badgeSwitch());
+    await waitFor(() => expect(within(badgeBlock()).queryByRole('img')).toBeNull());
   });
 
   it('describes the badge as yours once it is on', async () => {
     vi.stubEnv('VITE_BADGE_ORIGIN', ORIGIN);
     await settings({ me: { badgePublic: true } });
-    expect(textOf(badgeBlock())).toContain('This is your badge, loaded live.');
+    expect(textOf(badgeBlock())).toContain('This is your badge.');
+    expect(textOf(badgeBlock())).not.toContain('loaded live');
     expect(within(badgeBlock()).getByRole('img').getAttribute('alt')).toBe(
       'Your Mergescape badge, as it appears in a README',
     );
@@ -606,7 +626,7 @@ describe('Settings: refreshing the connection (F-42) and the waiting states (F-0
       me: { accessStale: true },
       session: { setupAction: 'install' },
     });
-    expect(screen.getByText('Your connection needs a refresh')).toBeTruthy();
+    expect(screen.getByText('Some of your work was not counted')).toBeTruthy();
     expect(textOf(installs())).not.toContain('GitHub says the App was just installed.');
     expect(textOf(installs())).not.toContain('Waiting for an administrator');
   });
