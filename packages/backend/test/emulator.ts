@@ -114,26 +114,31 @@ export async function createLocalTable(tableName: string): Promise<LocalTable> {
     await delay(10);
   }
   const rename = (name: string): string => (name === tableName ? realName : name);
+  const restore = (name: string): string => (name === realName ? tableName : name);
+  const renameKeys = (
+    tables: Record<string, unknown>,
+    to: (name: string) => string,
+  ): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(tables).map(([name, rows]) => [to(name), rows]));
   return {
     client: {
-      send(command) {
+      async send(command) {
         const { constructor, input } = command as {
           constructor: new (input: unknown) => Parameters<typeof documents.send>[0];
           input: { TableName?: string; RequestItems?: Record<string, unknown> };
         };
-        return documents.send(
+        const output = (await documents.send(
           new constructor({
             ...input,
             ...(input.TableName === undefined ? {} : { TableName: rename(input.TableName) }),
             ...(input.RequestItems === undefined
               ? {}
-              : {
-                  RequestItems: Object.fromEntries(
-                    Object.entries(input.RequestItems).map(([name, rows]) => [rename(name), rows]),
-                  ),
-                }),
+              : { RequestItems: renameKeys(input.RequestItems, rename) }),
           }),
-        ) as Promise<Record<string, unknown>>;
+        )) as Record<string, unknown>;
+        // What a throttled batch left undone, under the name the caller knows, so that it can retry.
+        const left = output.UnprocessedItems as Record<string, unknown> | undefined;
+        return left ? { ...output, UnprocessedItems: renameKeys(left, restore) } : output;
       },
     },
     async items() {
