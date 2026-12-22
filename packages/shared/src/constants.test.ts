@@ -143,6 +143,7 @@ describe('constants match the spec tables', () => {
       hotPotatoPower: 1.5,
       hotPotatoMaxLoc: 200,
       hotPotatoWindowHours: 2,
+      hotPotatoInlineComments: 1,
       greyBeardPower: 1,
       greyBeardMerges: 50,
       jestersRiposteMultiplier: 4,

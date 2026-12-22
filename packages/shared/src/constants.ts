@@ -196,10 +196,14 @@ export const CHARM_RULES = {
   smallHandsMaxLoc: 150,
   /** Second Pair of Eyes: extra party-bonus points per copy (30 becomes 60). */
   secondPairExtraPartyPoints: 30,
-  /** Hot Potato: Power on an approval of a PR under this many lines within this many hours of its open. */
+  /**
+   * Hot Potato: Power on an approval of a PR under this many lines within this many hours of its open, when
+   * you left at least this many inline comments on it (so speed alone is never paid).
+   */
   hotPotatoPower: 1.5,
   hotPotatoMaxLoc: 200,
   hotPotatoWindowHours: 2,
+  hotPotatoInlineComments: 1,
   /** Grey Beard: Power on any event in a repository where the player has this many merges. */
   greyBeardPower: 1.0,
   greyBeardMerges: 50,

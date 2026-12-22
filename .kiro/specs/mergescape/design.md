@@ -110,7 +110,7 @@ Therefore an **agentic power user** is modelled as ≈10–15 merged PRs/week, 1
 
 1. **Merge is the scoring event.** Opening is a small down payment. Unmerged PRs never pay out the rest.
 2. **LoC is log-scaled and capped**, so a 4,000-line agent dump is worth ~2× a 300-line PR, not 13×.
-3. **Reviewing is weighted close to authoring.** The game is about review; a reviewer approving another person's PR should feel as good as merging their own.
+3. **Reviewing is weighted close to authoring.** The game is about review, so approving another person's PR always pays well. One merge still pays more than one approval, because it stands for more work and an approval can be given without reading.
 4. **Human-in-the-loop is rewarded** ("party bonus"), matching the merge-rate data: PRs with another human approval merge far more reliably.
 
 ### 4.2 Points (base score per event)
@@ -240,7 +240,7 @@ Persistent passives; you hold up to 5 (a 6th slot comes from the Charm Belt vouc
 | Small Hands | Uncommon | Merges under 150 LoC gain +0.75 Power |
 | Second Pair of Eyes | Uncommon | Party bonus points 30 → 60 |
 | Familiar Path | Uncommon | +0.5 Power on any PR to a repo you've merged ≥10 times in |
-| Hot Potato | Rare | Approving a PR under 200 lines within 2 hours of its open: +1.5 Power |
+| Hot Potato | Rare | Approving a PR under 200 lines within 2 hours of its open, with ≥1 inline comment from you: +1.5 Power |
 | Grey Beard | Rare | +1.0 Power on any PR to a repo you've merged ≥50 times in |
 | Long Lens | Rare | +1.0 Power on an approval or a request for changes on a PR of ≥500 lines, after ≥3 inline comments from you |
 | Jester's Rebase | Legendary | Riposte points ×4; CHANGES_REQUESTED reviews you give also grant Riposte |

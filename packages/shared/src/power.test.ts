@@ -225,7 +225,11 @@ describe('per-source Power budgets (design.md 4.3): Charms +4, gear +2.25, Pledg
     ]);
     expect(computePower(player)).toBe(5);
     const stacked = { ...settledPlayer(REVIEWER_ID), charms: [held('hot-potato', 2), charm(2)] };
-    const quick = prStateFor(facts(), { additions: 10, deletions: 0 });
+    const quick = prStateFor(facts(), {
+      additions: 10,
+      deletions: 0,
+      reviewerCounters: { [String(REVIEWER_ID)]: { decisions: 0, comments: 0, inline: 1 } },
+    });
     // Hot Potato x2 fires for 3 and the stat-only Charm adds 2: 5 before the cap.
     const approval = { ...ctxFor(reviewEvent('APPROVED'), quick) };
     expect(computePower(stacked, approval)).toBe(5);

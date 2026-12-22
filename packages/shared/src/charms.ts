@@ -105,19 +105,20 @@ const lanternCondition: CharmCondition = (event, player, _pr, now) =>
 const smallHandsCondition: CharmCondition = (event, _player, pr) =>
   event.kind === 'pr_merged' && linesUnder(eventLines(event.pr, pr), CHARM_RULES.smallHandsMaxLoc);
 
+/** How many inline comments the acting reviewer has left on the PR so far. */
+const inlineBy = (event: ReviewSubmittedEvent, pr: PRState): number =>
+  pr.reviewerCounters[String(event.actor.id)]?.inline ?? 0;
+
 const hotPotatoCondition: CharmCondition = (event, _player, pr) =>
   event.kind === 'review_submitted' &&
   event.state === 'APPROVED' &&
+  inlineBy(event, pr) >= CHARM_RULES.hotPotatoInlineComments &&
   linesUnder(eventLines(event.pr, pr), CHARM_RULES.hotPotatoMaxLoc) &&
   (hoursBetween(event.pr.openedAt, event.submittedAt) ?? Infinity) <=
     CHARM_RULES.hotPotatoWindowHours;
 
 const greyBeardCondition: CharmCondition = (event, player) =>
   'pr' in event && (player.repoMerges[String(event.pr.repoId)] ?? 0) >= CHARM_RULES.greyBeardMerges;
-
-/** How many inline comments the acting reviewer has left on the PR so far. */
-const inlineBy = (event: ReviewSubmittedEvent, pr: PRState): number =>
-  pr.reviewerCounters[String(event.actor.id)]?.inline ?? 0;
 
 /** A review that decides: an approval or a request for changes, never a bare comment. */
 const isDecision = (event: GameEvent): event is ReviewSubmittedEvent =>
@@ -204,10 +205,11 @@ export const CHARMS: readonly CharmDefinition[] = [
     id: 'hot-potato',
     name: 'Hot Potato',
     rarity: 'rare',
-    description: 'Approving a PR under 200 lines within 2 hours of its opening gives +1.5 Power.',
+    description:
+      'Approving a PR under 200 lines within 2 hours of its opening, with an inline comment from you, gives +1.5 Power.',
     basePower: 0,
     conditionalPower: CHARM_RULES.hotPotatoPower,
-    conditionLabel: `approved within ${CHARM_RULES.hotPotatoWindowHours} h`,
+    conditionLabel: `approved within ${CHARM_RULES.hotPotatoWindowHours} h with a comment`,
     condition: hotPotatoCondition,
   },
   {

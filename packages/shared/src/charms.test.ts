@@ -274,21 +274,36 @@ describe('Second Pair of Eyes: the party bonus is 60 points', () => {
   });
 });
 
-describe('Hot Potato: +1.5 approving a PR under 200 lines within 2 hours of its opening', () => {
+describe('Hot Potato: +1.5 approving a PR under 200 lines within 2 hours, with an inline comment', () => {
+  const commented = (inline: number) => ({
+    reviewerCounters: { [String(REVIEWER_ID)]: { decisions: 0, comments: 0, inline } },
+  });
   const player = playerWith(REVIEWER_ID, held('hot-potato'));
   const approve = (
     lines: number,
     submittedAt: string | null,
     openedAt: string | null = '2026-11-09T09:00:00Z',
     state: ReviewSubmittedEvent['state'] = 'APPROVED',
+    inline = 1,
   ) => {
     const pr = facts({ stats: stats(lines, 0), openedAt });
-    return run({ ...reviewEvent(state, human(REVIEWER_ID), pr), submittedAt }, player).power;
+    const event = { ...reviewEvent(state, human(REVIEWER_ID), pr), submittedAt };
+    return run(event, player, prStateFor(pr, commented(inline))).power;
   };
 
   it('applies to a fast approval of a small PR', () => {
     expect(approve(199, '2026-11-09T09:30:00Z')).toBe(2.5);
     expect(approve(50, '2026-11-09T11:00:00Z')).toBe(2.5);
+  });
+
+  it('does not pay for speed alone: an approval with no inline comment from you gets nothing', () => {
+    const opened = '2026-11-09T09:00:00Z';
+    expect(approve(50, '2026-11-09T09:30:00Z', opened, 'APPROVED', 0)).toBe(1);
+    const pr = facts({ stats: stats(50, 0) });
+    const byOther = prStateFor(pr, {
+      reviewerCounters: { [String(OTHER_REVIEWER_ID)]: { decisions: 0, comments: 0, inline: 9 } },
+    });
+    expect(run(reviewEvent('APPROVED', human(REVIEWER_ID), pr), player, byOther).power).toBe(1);
   });
 
   it('does not apply at 200 lines or after 2 hours', () => {
@@ -310,8 +325,8 @@ describe('Hot Potato: +1.5 approving a PR under 200 lines within 2 hours of its 
 
   it('reads the PR size from the stored state when the review payload carries none', () => {
     const pr = facts({ stats: null });
-    const big = prStateFor(pr, { additions: 900, deletions: 0, sizeKnown: true });
-    const small = prStateFor(pr, { additions: 20, deletions: 0, sizeKnown: true });
+    const big = prStateFor(pr, { additions: 900, deletions: 0, sizeKnown: true, ...commented(1) });
+    const small = prStateFor(pr, { additions: 20, deletions: 0, sizeKnown: true, ...commented(1) });
     const event = reviewEvent('APPROVED', human(REVIEWER_ID), pr);
     expect(run(event, player, big).power).toBe(1);
     expect(run(event, player, small).power).toBe(2.5);
@@ -321,7 +336,7 @@ describe('Hot Potato: +1.5 approving a PR under 200 lines within 2 hours of its 
     // A review payload carries no stats and the opened event was never stored: the size is unknown.
     const pr = facts({ stats: null });
     const event = reviewEvent('APPROVED', human(REVIEWER_ID), pr);
-    const unseen = createPRState(pr);
+    const unseen = { ...createPRState(pr), ...commented(1) };
     expect(unseen.sizeKnown).toBe(false);
     expect(run(event, player, unseen).power).toBe(1);
     // The same placeholder 0s with the size marked known would read as a tiny PR.
