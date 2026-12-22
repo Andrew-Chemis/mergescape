@@ -142,8 +142,8 @@ export class MergescapeStack extends Stack {
     this.ingestFunction = new nodejs.NodejsFunction(this, 'IngestFunction', {
       ...functionBase('Ingest', 'ingest'),
       description: 'Verifies GitHub webhook signatures, scores events and writes the results.',
-      // Off only while the account's concurrency quota is below 115 (see Settings.reservedConcurrency).
-      ...(reservedConcurrency ? { reservedConcurrentExecutions: 10 } : {}),
+      // Off only while the account's concurrency quota is below 135 (see Settings.reservedConcurrency).
+      ...(reservedConcurrency ? { reservedConcurrentExecutions: 30 } : {}),
     });
     this.apiFunction = new nodejs.NodejsFunction(this, 'ApiFunction', {
       ...functionBase('Api', 'api'),

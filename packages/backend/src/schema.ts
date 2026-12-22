@@ -4,7 +4,7 @@
  * before it is sent, so an attribute outside the list can never reach the table, whatever the caller does.
  */
 
-import { USER_PK_PREFIX } from './keys';
+import { INLINE_SK_PREFIX, REVIEW_SK_PREFIX, USER_PK_PREFIX } from './keys';
 
 export type ItemKind =
   | 'PROFILE'
@@ -147,7 +147,7 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     // again does not add twice. Bookkeeping, not a fact about the PR.
     'counted',
   ],
-  // PR#<repo>#<n> / REVIEW#... and INLINE#...: exactly Requirement 3.2.
+  // PR#<repo>#<n> / REVIEW#<time>#<reviewer>#<delivery> and INLINE#<reviewer>: exactly Requirement 3.2.
   REVIEW: [
     'pr_key',
     'reviewer_id',
@@ -155,6 +155,9 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     'state',
     'submitted_at',
     'inline_comment_count',
+    // On INLINE# only: the delivery ids of the comments counted, in order (a list). Like the PR's `counted`,
+    // bookkeeping so a delivery that is processed again keeps its place under the cap and is not counted twice.
+    'counted',
   ],
   // INSTALL#<id> / META. `ttl` tombstones a deleted installation (the ingest role cannot DeleteItem).
   INSTALL: ['account_id', 'repo_ids', 'suspended', 'ttl'],
@@ -279,7 +282,7 @@ export function classifyItem(pk: string, sk: string): ItemKind | null {
     if (sk === 'META') {
       return 'PR';
     }
-    return sk.startsWith('REVIEW#') || sk.startsWith('INLINE#') ? 'REVIEW' : null;
+    return sk.startsWith(REVIEW_SK_PREFIX) || sk.startsWith(INLINE_SK_PREFIX) ? 'REVIEW' : null;
   }
   if (sk !== 'META') {
     return null;

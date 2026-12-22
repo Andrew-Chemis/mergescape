@@ -87,8 +87,9 @@ PR:      installation_id, repo_id, repo_private(bool), pr_number, author_id,
          additions, deletions, changed_files, commits, review_round_count, sync_count,
          draft(bool), base_ref_is_default(bool)
 Review:  pr_key, reviewer_id, reviewer_is_bot(bool), state(APPROVED|CHANGES_REQUESTED|COMMENTED),
-         submitted_at, inline_comment_count
-(Per-reviewer caps are derived from the review records, not stored separately.)
+         submitted_at, inline_comment_count, counted (delivery ids only)
+(Per-reviewer caps are derived from the review records, not stored separately.
+ Inline comments have one record per reviewer per PR; `counted` lists the delivery ids in it, in order.)
 ```
 
 No titles, bodies, file paths, or comment text. Repo *names* are shown to the owner only, fetched live from GitHub when the owner is logged in (never persisted for private repos). The numeric `repo_id` is enough for the game.
@@ -419,6 +420,8 @@ Scheduled work (weekly run roll-over, auto-picks) runs as an EventBridge rule �
 | `USER#<gh_id>` | `JOB#<station>` | current station job: recipe, started_at, done_at, collected(bool) |
 | `USER#<gh_id>` | `FEAT#<feat_id>` | unlocked_at, unlocking event key, pinned(bool) |
 | `PR#<repo_id>#<number>` | `META` | PR metadata from 3.4 (shared across users) |
+| `PR#<repo_id>#<number>` | `REVIEW#<iso_ts>#<reviewer_id>#<delivery_id>` | one human review |
+| `PR#<repo_id>#<number>` | `INLINE#<reviewer_id>` | that reviewer's inline comments on the PR: count and `counted` delivery ids. One conditional update claims a place under the cap of 10, so a burst cannot exceed it |
 | `INSTALL#<installation_id>` | `META` | account id, repo ids, suspended flag |
 | `DELIVERY#<X-GitHub-Delivery>` | — | TTL 7 days, idempotency guard: `status` (`processing` with a 30 s lease, or `done`) and the ledger of what the delivery decided to credit, so a redelivery finishes it. `DELIVERY#body-<sha256>` guards the signed body the same way |
 | `STATE#<nonce>` | — | an OAuth state that has been used (single use), TTL 10 min; the state itself is signed, not stored |
@@ -443,7 +446,7 @@ GSI1: `GSI1PK=LOGIN#<login>` for badge lookups.
 | Data exposure | Private repo names never persisted; profiles private by default; badge exposes level, renown, vocation only; full JSON export and one-click delete |
 | AWS account compromise | OIDC from GitHub Actions, least-privilege IAM per Lambda (ingest: PutItem/GetItem on one table; api: + Query), no root keys, MFA, $1 budget alarm |
 | Dependency supply chain | `npm ci` with lockfile, Dependabot, Lambda bundled with esbuild to a single file, no runtime `npm install` |
-| Abuse of Function URL | ingest rejects payloads > 256 KB; reserved concurrency 10 on `ingest`, 5 on `api`, so a flood costs nothing but dropped requests |
+| Abuse of Function URL | ingest rejects payloads > 256 KB; reserved concurrency 30 on `ingest`, 5 on `api`, so a flood costs nothing but dropped requests |
 
 **Plain-words promise on the landing page:** *We never read your code. We store counts and timestamps. You can export or delete everything in one click. The App can't write to GitHub.*
 

@@ -1,0 +1,206 @@
+/**
+ * Bursts: one GitHub review with N inline comments is N webhooks for one player at the same moment, and the
+ * player's Lambdas race each other on one profile. No delivery may be lost (GitHub does not redeliver by
+ * itself) and the per-PR inline cap must be exact.
+ *
+ * The races are real ones, made repeatable: every DynamoDB call takes a small random time, and both that
+ * latency and the retry jitter come from a seeded generator on fake timers.
+ */
+import { CAPS, DAY_MS, mulberry32 } from '@mergescape/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeIngestHarness, PLAYERS, START } from './harness';
+import type { Harness } from './harness';
+import { auditSchema } from './support';
+import { fixtureDelivery, PR_NUMBER, REPO_ID, REVIEWER_ID } from './webhooks';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+type Delivery = ReturnType<typeof fixtureDelivery>;
+
+const comment = (): Delivery => fixtureDelivery('pull_request_review_comment.created');
+
+const approvalOf = (number: number): Delivery =>
+  fixtureDelivery('pull_request_review.approved', (payload) => {
+    (payload.pull_request as Record<string, unknown>).number = number;
+  });
+
+/** Send every delivery at once, each DynamoDB call taking 2 to 16 ms, and return the status codes. */
+async function burst(h: Harness, deliveries: Delivery[], seed: number): Promise<number[]> {
+  vi.useFakeTimers();
+  const latency = mulberry32(seed);
+  vi.spyOn(Math, 'random').mockImplementation(mulberry32(seed + 1000));
+  const wait = () => new Promise((done) => setTimeout(done, 1 + latency() * 7));
+  const send = h.fake.send.bind(h.fake);
+  const spy = vi.spyOn(h.fake, 'send').mockImplementation(async (command: unknown) => {
+    await wait();
+    try {
+      return await send(command);
+    } finally {
+      await wait();
+    }
+  });
+  const responses = Promise.all(deliveries.map((delivery) => h.handler(delivery)));
+  await vi.runAllTimersAsync();
+  const statuses = (await responses).map((response) => response.statusCode ?? 0);
+  spy.mockRestore();
+  vi.useRealTimers();
+  return statuses;
+}
+
+async function inTurn(h: Harness, deliveries: Delivery[]): Promise<void> {
+  for (const delivery of deliveries) {
+    expect((await h.handler(delivery)).statusCode).toBe(200);
+  }
+}
+
+async function reviewerHarness(): Promise<Harness> {
+  const h = makeIngestHarness();
+  await h.signIn(PLAYERS.reviewer);
+  return h;
+}
+
+async function outcome(h: Harness) {
+  const profile = await h.db.getProfile(REVIEWER_ID, true);
+  const { rows } = await h.db.listEvents(REVIEWER_ID, { limit: 100 });
+  const week = await h.db.getWeekItem(REVIEWER_ID, '2026-46');
+  return { profile, rows, week };
+}
+
+/** The delivery fails at the ledger write: its place under the cap is taken, nothing else is written. */
+async function dieBeforeLedger(h: Harness, delivery: Delivery): Promise<void> {
+  const send = h.fake.send.bind(h.fake);
+  const spy = vi.spyOn(h.fake, 'send').mockImplementation((command: unknown) => {
+    const { input } = command as {
+      input: { ExpressionAttributeNames?: Record<string, string> };
+    };
+    return Object.values(input.ExpressionAttributeNames ?? {}).includes('credits')
+      ? Promise.reject(new Error('the Lambda was killed'))
+      : send(command);
+  });
+  expect((await h.handler(delivery)).statusCode).toBe(500);
+  spy.mockRestore();
+}
+
+/** The numbers in order; a missing one shows up as -1. */
+const ascending = (values: (number | undefined)[]): number[] =>
+  values.map((value) => value ?? -1).sort((a, b) => a - b);
+
+describe('a burst of inline comments on one PR', () => {
+  it.each([1, 2, 3])(
+    'credits every delivery and stops at the cap exactly (seed %i)',
+    async (seed) => {
+      const sequential = await reviewerHarness();
+      await inTurn(
+        sequential,
+        Array.from({ length: CAPS.inlineCommentsPerPrPerReviewer }, comment),
+      );
+      const expected = await outcome(sequential);
+
+      const h = await reviewerHarness();
+      const statuses = await burst(h, Array.from({ length: 30 }, comment), seed);
+      expect(statuses).toEqual(new Array<number>(30).fill(200));
+      expect(h.logs).toEqual([]);
+
+      const got = await outcome(h);
+      expect(got.rows).toHaveLength(10);
+      expect(ascending(got.rows.map((row) => row.inlineComments))).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      ]);
+      expect(got.profile?.satchel.ink).toBe(5);
+      expect((await h.db.getPR(REPO_ID, PR_NUMBER)).inline).toMatchObject([
+        { reviewerId: REVIEWER_ID, count: 10 },
+      ]);
+      expect(got.profile?.xp).toBe(expected.profile?.xp);
+      expect(got.profile?.skillXp).toEqual(expected.profile?.skillXp);
+      expect(got.profile?.gold).toBe(expected.profile?.gold);
+      expect(got.week?.run.weeklyXp).toBe(expected.week?.run.weeklyXp);
+      expect(h.metrics.totals.get('events_scored')).toBe(10);
+      auditSchema(h.fake);
+    },
+  );
+});
+
+describe('an inline comment the plan read can already place', () => {
+  const inlineWrites = (h: Harness): number =>
+    h.fake.calls.filter((call) => {
+      const { Key, Item, UpdateExpression } = call.input as {
+        Key?: { SK?: string };
+        Item?: { SK?: string };
+        UpdateExpression?: string;
+      };
+      const writes = Item !== undefined || UpdateExpression !== undefined;
+      return writes && String(Key?.SK ?? Item?.SK).startsWith('INLINE#');
+    }).length;
+
+  it('makes no INLINE# write past the cap, or for a delivery already counted', async () => {
+    const h = await reviewerHarness();
+    const first = comment();
+    await dieBeforeLedger(h, first);
+    await inTurn(h, Array.from({ length: CAPS.inlineCommentsPerPrPerReviewer - 1 }, comment));
+    expect(inlineWrites(h)).toBe(CAPS.inlineCommentsPerPrPerReviewer);
+
+    h.fake.calls.length = 0;
+    await inTurn(h, [comment(), first]);
+    expect(inlineWrites(h)).toBe(0);
+    expect((await outcome(h)).rows).toHaveLength(CAPS.inlineCommentsPerPrPerReviewer);
+  });
+});
+
+describe('a burst across different PRs, the first of the week', () => {
+  // Monday, and Thursday: after Tuesday the first loads of the week also race to auto-play the Pledges.
+  it.each([
+    ['Monday', START],
+    ['Thursday', START + 3 * DAY_MS],
+  ])('credits each of 30 deliveries exactly once (%s)', async (_day, now) => {
+    const approvals = () => Array.from({ length: 30 }, (_, i) => approvalOf(100 + i));
+    const sequential = await reviewerHarness();
+    sequential.clock.now = now;
+    await inTurn(sequential, approvals());
+
+    const h = await reviewerHarness();
+    h.clock.now = now;
+    expect(await h.db.getWeekItem(REVIEWER_ID, '2026-46')).toBeNull();
+    expect(await burst(h, approvals(), 7)).toEqual(new Array<number>(30).fill(200));
+    expect(h.logs).toEqual([]);
+
+    const got = await outcome(h);
+    expect(ascending(got.rows.map((row) => row.prNumber))).toEqual(
+      Array.from({ length: 30 }, (_, i) => 100 + i),
+    );
+    const total = got.rows.reduce((sum, row) => sum + row.xp, 0);
+    expect(got.profile?.xp).toBe(total);
+    expect(got.week?.run.weeklyXp).toBe(total);
+    expect(got.profile?.xp).toBe((await outcome(sequential)).profile?.xp);
+    expect(got.week?.run.clearedActs).toContain('scout');
+    expect(h.metrics.totals.get('events_scored')).toBe(30);
+    auditSchema(h.fake);
+  });
+});
+
+describe('a redelivery of an inline comment that died after its claim', () => {
+  it('scores it once, with the rank it claimed, though the cap has filled up since', async () => {
+    const h = await reviewerHarness();
+    await inTurn(h, Array.from({ length: 4 }, comment));
+    const fifth = comment();
+    await dieBeforeLedger(h, fifth);
+    // Ranks 6 to 10, then one that finds the cap full.
+    await inTurn(h, Array.from({ length: 6 }, comment));
+    const before = await outcome(h);
+    expect(before.rows).toHaveLength(9);
+    expect(before.profile?.satchel.ink).toBe(4);
+
+    await inTurn(h, [fifth, fifth]);
+    const after = await outcome(h);
+    expect(after.rows).toHaveLength(10);
+    const id = fifth.headers['x-github-delivery'];
+    const row = after.rows.filter((entry) => entry.deliveryId === id);
+    expect(row.map((entry) => [entry.inlineComments, entry.supplies.ink])).toEqual([[5, 1]]);
+    expect(after.profile?.satchel.ink).toBe(5);
+    expect((await h.db.getPR(REPO_ID, PR_NUMBER)).inline).toMatchObject([
+      { reviewerId: REVIEWER_ID, count: 10 },
+    ]);
+  });
+});

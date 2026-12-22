@@ -34,7 +34,7 @@ For a pull request that involves a signed-in player, exactly these fields (Requi
 
 For a review on such a pull request, exactly these fields (Requirement 3.2):
 
-`pr_key`, `reviewer_id`, `reviewer_is_bot`, `state` (approved, changes requested or commented), `submitted_at`, `inline_comment_count`.
+`pr_key`, `reviewer_id`, `reviewer_is_bot`, `state` (approved, changes requested or commented), `submitted_at`, `inline_comment_count`, and `counted` (the webhook delivery ids of the inline comments counted, so that a repeated delivery is not counted twice).
 
 How many reviews or inline comments one person has made on one pull request is worked out from these records, not stored separately.
 
@@ -77,7 +77,7 @@ To credit the right person, work out the score and show you the Combat Log, run 
 | Your profile and weekly run state ("aggregates") | Until you delete them                                                               |
 | Pull request and review records                  | Until you delete everything, when the records only you appear in go too (see below) |
 | Installation records                             | Until the App is uninstalled, then removed shortly afterwards                       |
-| Webhook delivery ids                             | 7 days                                                                              |
+| Webhook delivery ids                             | 7 days; those noted on a pull request record stay as long as that record does       |
 | Sign-in nonces                                   | 10 minutes                                                                          |
 | Sign-in sessions                                 | 7 days, then you sign in again                                                      |
 | Server logs                                      | 14 days, errors only                                                                |

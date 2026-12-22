@@ -26,7 +26,7 @@ skip-check:
   # VPC: both functions call only public AWS endpoints and GitHub; a VPC would need a NAT gateway.
   - CKV_AWS_117
   # Function URLs with auth NONE: the design needs two public endpoints. ingest is protected by the HMAC
-  # signature of every GitHub delivery, api by its JWT and an Origin check, and reserved concurrency (10 and
+  # signature of every GitHub delivery, api by its JWT and an Origin check, and reserved concurrency (30 and
   # 5) bounds what either can cost. IAM-authenticated URLs would stop GitHub and the browser from calling.
   - CKV_AWS_258
   # CloudFront access logs need a bucket and would record which logins' badges are requested.

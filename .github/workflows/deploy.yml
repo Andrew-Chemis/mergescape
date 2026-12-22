@@ -22,8 +22,8 @@ name: Deploy
 #   AWS_REGION           optional, default us-east-1 (the region the landing zone declares the account for)
 #   SSM_PREFIX           optional, default /mergescape
 #   STAGE                optional, default prod
-#   RESERVED_CONCURRENCY optional, default false; true reserves 10 + 5 concurrent executions for the two
-#                        Lambdas (caps a request flood). Needs an account quota of at least 115 concurrent
+#   RESERVED_CONCURRENCY optional, default false; true reserves 30 + 5 concurrent executions for the two
+#                        Lambdas (caps a request flood). Needs an account quota of at least 135 concurrent
 #                        executions; set it to true once Service Quotas shows that
 #   AWS_DEPLOY_ROLE_ARN  optional; only for a fork that deploys outside the landing zone. Default
 #                        arn:aws:iam::324404179305:role/lz-mergescape-deploy

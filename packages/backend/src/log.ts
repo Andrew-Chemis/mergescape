@@ -30,5 +30,3 @@ export function createLogger(write: (line: string) => void = console.error): Log
     },
   };
 }
-
-export const silentLogger: Logger = { error() {} };

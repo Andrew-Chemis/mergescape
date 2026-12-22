@@ -124,6 +124,51 @@ describe('the lease on a claimed delivery', () => {
   });
 });
 
+describe('a credit that is tried again after a lost version check', () => {
+  /** The first scoring write on the profile finds that another writer got there first. */
+  async function loseOnce(h: Harness, between: () => Promise<void>): Promise<number> {
+    const send = h.fake.send.bind(h.fake);
+    let armed = true;
+    let saves = 0;
+    vi.spyOn(h.fake, 'send').mockImplementation(async (command: unknown) => {
+      const input = (command as { input: Input }).input;
+      if (names(input).includes('credits')) {
+        saves += 1;
+      }
+      if (armed && onProfile(input) && names(input).includes('credited')) {
+        armed = false;
+        await between();
+        const lost = new Error('The conditional request failed');
+        lost.name = 'ConditionalCheckFailedException';
+        throw lost;
+      }
+      return send(command);
+    });
+    expect((await h.handler(fixtureDelivery('pull_request.opened'))).statusCode).toBe(200);
+    return saves;
+  }
+
+  it('saves the ledger once when it decides the same again', async () => {
+    const h = makeIngestHarness();
+    await h.signIn(AUTHOR_ID);
+    expect(await loseOnce(h, () => Promise.resolve())).toBe(1);
+    expect(await xp(h)).toBe(90);
+    expect(await rows(h)).toHaveLength(1);
+  });
+
+  it('saves the ledger again when the fresh profile changes what it decides', async () => {
+    const h = makeIngestHarness();
+    await h.signIn(AUTHOR_ID);
+    const between = async (): Promise<void> => {
+      expect((await h.handler(fixtureDelivery('pull_request.opened'))).statusCode).toBe(200);
+    };
+    // The other delivery's save, and this one's before and after it lost the daily bonus to it.
+    expect(await loseOnce(h, between)).toBe(3);
+    expect(await xp(h)).toBe(120);
+    expect(await rows(h)).toHaveLength(2);
+  });
+});
+
 describe('a delivery that fails after its profile commit', () => {
   it('is finished by the redelivery: the Combat Log row is written, and the XP is not credited twice', async () => {
     const h = makeIngestHarness();

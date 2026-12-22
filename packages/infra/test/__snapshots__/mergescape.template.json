@@ -140,7 +140,7 @@
         "Handler": "index.handler",
         "LoggingConfig": { "LogGroup": { "Ref": "IngestLogGroup131E2484" } },
         "MemorySize": 256,
-        "ReservedConcurrentExecutions": 10,
+        "ReservedConcurrentExecutions": 30,
         "Role": { "Fn::GetAtt": ["IngestFunctionServiceRole55EB4427", "Arn"] },
         "Runtime": "nodejs22.x",
         "Timeout": 10

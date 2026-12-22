@@ -49,7 +49,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 #### Acceptance Criteria
 
 1. THE system SHALL persist for a PR only: installation_id, repo_id, repo_private, pr_number, author_id, opened_at, merged_at or closed_at, merged, merged_by_id, additions, deletions, changed_files, commits, review_round_count, sync_count, draft, base_ref_is_default.
-2. THE system SHALL persist for a review only: pr_key, reviewer_id, reviewer_is_bot, state, submitted_at, inline_comment_count; per-reviewer caps SHALL be derived from these records rather than stored.
+2. THE system SHALL persist for a review only: pr_key, reviewer_id, reviewer_is_bot, state, submitted_at, inline_comment_count, counted (delivery ids only: the deliveries counted into inline_comment_count, so a redelivery is not counted twice); per-reviewer caps SHALL be derived from these records rather than stored.
 3. THE system SHALL NOT persist PR titles, bodies, comment text, file paths, diffs, or names of private repositories.
 4. WHEN the owner views a private repository's events THEN the client SHALL fetch the display name live from GitHub and SHALL NOT cache it server-side.
 5. THE test suite SHALL include a schema test that fails when any attribute outside the allowed set is written to a `PR#` or `EVT#` item.
@@ -173,7 +173,7 @@ Glossary: **Points** base score of an event · **Power** multiplier from Charms 
 1. THE infrastructure SHALL be one CDK stack (TypeScript, synthesised to one CloudFormation template) containing: `ingest` Lambda with Function URL, `api` Lambda with Function URL, CloudFront distribution for the badge path, one DynamoDB table in provisioned mode at 5 RCU / 5 WCU with TTL and one GSI on login, SSM SecureString parameters for the App private key, webhook secret, OAuth client secret and JWT key, an EventBridge rule at Monday 00:05 UTC invoking rollover, log groups with 14-day retention, and AWS Budget alarms at $1 and $10.
 2. THE `ingest` role SHALL be limited to PutItem, GetItem, UpdateItem and Query on the table plus SSM GetParameter and CloudWatch Logs; THE `api` role SHALL additionally have DeleteItem, BatchWriteItem, and Scan restricted to the GSI1 index ARN (for the weekly rollover).
 3. THE Function URL for `api` SHALL allow CORS only from the GitHub Pages origin and the handler SHALL re-check `Origin`.
-4. THE Lambdas SHALL have reserved concurrency of 10 (`ingest`) and 5 (`api`).
+4. THE Lambdas SHALL have reserved concurrency of 30 (`ingest`) and 5 (`api`), so that one review with up to 30 inline comments, each its own webhook delivery, is not throttled by the function's own limit.
 5. THE JWT key SHALL be read from SSM at cold start and re-read every 15 minutes so rotation needs no redeploy.
 6. THE client SHALL be deployed to GitHub Pages by GitHub Actions with a CSP of `default-src 'self'; connect-src {api-origin}; img-src 'self' data:; font-src https://fonts.gstatic.com; style-src 'self' https://fonts.googleapis.com`.
 7. THE deployment SHALL use GitHub Actions OIDC to AWS with no long-lived AWS keys in the repository.
