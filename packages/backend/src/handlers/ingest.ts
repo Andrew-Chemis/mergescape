@@ -45,6 +45,8 @@ export interface IngestDeps {
   newSeed?: () => number;
   /** The seed of the onboarding expedition; injectable for tests. */
   rollSeed?: () => number;
+  /** How long a live review waits for its inline comments; injectable for tests. */
+  reviewSettleMs?: number;
 }
 
 export function createIngestHandler(
@@ -98,6 +100,7 @@ export function createIngestHandler(
           now,
           ...(deps.newSeed ? { newSeed: deps.newSeed } : {}),
           ...(deps.rollSeed ? { rollSeed: deps.rollSeed } : {}),
+          ...(deps.reviewSettleMs !== undefined ? { reviewSettleMs: deps.reviewSettleMs } : {}),
         },
         deliveryId,
         events,

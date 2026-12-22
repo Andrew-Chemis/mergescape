@@ -1,6 +1,6 @@
 # Privacy
 
-_Last updated: 9 November 2026_
+_Last updated: 22 December 2026_
 
 Mergescape is a free, open-source, single-player browser game run by an individual, the maintainer. This page says what the service stores about you, why, where, for how long, and what you can do about it. It is written to be read, not skimmed past. The client shows a shorter version of the same page at `#/privacy`, and the two are kept in step.
 
@@ -34,9 +34,9 @@ For a pull request that involves a signed-in player, exactly these fields (Requi
 
 For a review on such a pull request, exactly these fields (Requirement 3.2):
 
-`pr_key`, `reviewer_id`, `reviewer_is_bot`, `state` (approved, changes requested or commented), `submitted_at`, `inline_comment_count`, and `counted` (the webhook delivery ids of the inline comments counted, so that a repeated delivery is not counted twice).
+`pr_key`, `reviewer_id`, `reviewer_is_bot`, `state` (approved, changes requested or commented), `submitted_at`, `inline_comment_count`, and three lists of webhook delivery ids: `counted` (the inline comments counted), `counted_decisions` (the approvals and change requests that scored a place) and `counted_comments` (the same for comment-only reviews).
 
-How many reviews or inline comments one person has made on one pull request is worked out from these records, not stored separately.
+The lists hold ids only. They keep the per-pull-request scoring limits exact and stop a repeated delivery from being counted twice.
 
 ### Combat Log
 

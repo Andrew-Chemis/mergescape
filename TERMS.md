@@ -10,7 +10,7 @@ reviewed by a lawyer. The maintainer should have it reviewed before public launc
 
 # Terms of Service
 
-_Last updated: 9 November 2026_
+_Last updated: 22 December 2026_
 
 These are the terms for using Mergescape, a free, open-source browser game run by an individual (the "maintainer", Andrew Chemis, GitHub login `Andrew-Chemis`). They are written in plain English on purpose. By signing in with GitHub, installing the Mergescape GitHub App or otherwise using the hosted game ("the service"), you agree to them. If you do not agree, please do not use the service.
 

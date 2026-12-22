@@ -19,7 +19,8 @@
  *
  *   - the review records and Combat Log rows are keyed by delivery id and so are idempotent; the push and
  *     review round counters are added once per delivery (the delivery id is recorded on the PR item with the
- *     add), and so is an inline comment (its id joins the reviewer's `counted` list, which keeps its rank);
+ *     add), and so are a review and an inline comment under their caps (the delivery id joins one of the
+ *     lists on the reviewer's record, which keeps its rank);
  *   - a profile credit is not idempotent by itself, so each one is committed together with a marker on the
  *     profile (`credited`, a short hash of each of the last credit ids), in the same version-guarded
  *     write. A credit whose marker is on the profile is never scored again;
@@ -64,12 +65,14 @@ import type {
   PlayerState,
   PRState,
   PullRequestEvent,
+  ReviewSubmittedEvent,
   RiposteCreditEvent,
   ScoreResult,
   VerifiedKillEvent,
 } from '@mergescape/shared';
-import { VersionConflictError } from './db';
+import { CLAIM_LISTS, VersionConflictError } from './db';
 import type {
+  ClaimList,
   Db,
   DeliveryClaim,
   DeliveryCredit,
@@ -105,10 +108,18 @@ const creditMarker = (creditId: string): string =>
   createHash('sha256').update(creditId).digest('base64url').slice(0, 10);
 
 /**
- * All the waiting between optimistic-lock tries that one delivery may do, across every player it credits and
- * the loops inside each credit. It keeps the delivery well inside the ingest Lambda's 10 s.
+ * All the deliberate waiting one delivery may do: between optimistic-lock tries, across every player it
+ * credits and the loops inside each credit, and for a review's inline comments (`REVIEW_SETTLE_MS`). It
+ * leaves 4 s of the ingest Lambda's 10 s for the work itself; the SDK's own waits between retries of a
+ * throttled call are not counted in it (`DYNAMODB_MAX_ATTEMPTS`).
  */
 export const MAX_DELIVERY_WAIT_MS = 6_000;
+
+/** How long a review just submitted waits for its inline comments before it is scored (`withSettledInline`). */
+export const REVIEW_SETTLE_MS = 2_000;
+
+/** A review submitted further than this from now (a redelivery, or history) is not live and does not wait. */
+const LIVE_REVIEW_MS = 60_000;
 
 /** The one expedition the game sends on its own: the free 4 h Forage to Koko Woods after the first scored event. */
 const ONBOARDING = { region: 'koko-woods', choice: 'forage' } as const;
@@ -123,6 +134,8 @@ export interface IngestContext {
   newSeed?: () => number;
   /** The seed of the onboarding expedition (a random uint32 in production; tests pin it). */
   rollSeed?: () => number;
+  /** How long a live review waits for its inline comments; `REVIEW_SETTLE_MS` unless a test says so. */
+  reviewSettleMs?: number;
 }
 
 export type ProcessOutcome = 'processed' | 'duplicate' | 'dropped';
@@ -581,10 +594,8 @@ async function finishCredit(
  * opens-per-day cap and everything else read from the player's profile and week are the latest state. The
  * week gets the XP afterwards, and an act clear pays out.
  *
- * `prState` is NOT re-read between tries. The inline-comment cap is exact all the same, because the comment's
- * rank was claimed before this (`Db#claimInline`) and `prState` carries it. The caps on review decisions and
- * comment reviews come from the plan phase's read of the PR, so two reviews by one person on one PR that are
- * processed at the same instant can both count.
+ * `prState` is NOT re-read between tries. The per-reviewer caps are exact all the same, because the rank of a
+ * review or an inline comment was claimed before this (`Db#claimPlace`) and `prState` carries it.
  *
  * What the credit decided is written to the delivery's ledger first and the profile write carries the
  * credit's marker, so an attempt that finds the marker (or a credit that never touched the profile) only
@@ -717,45 +728,103 @@ async function recordDepth(
 }
 
 /**
- * The rank of an inline comment among its reviewer's counted ones on the PR, claiming it if need be; null
- * when the cap is full. The plan's read answers when it can, without a write: `counted` is only ever appended
- * to and is capped, so an id it holds keeps that place, and a list it shows full stays full.
+ * The rank of a delivery among its reviewer's counted ones on the PR in one of the capped lists, claiming it
+ * if need be; null when the cap is full. The plan's read answers when it can, without a write: a list is only
+ * ever appended to and is capped, so an id it holds keeps that place, and a list it shows full stays full.
  */
-async function inlineRank(
+async function placeRank(
   db: Db,
   bundle: PRBundle,
   repoId: number,
   number: number,
+  list: ClaimList,
   reviewerId: number,
   deliveryId: string,
 ): Promise<number | null> {
-  const counted = bundle.inline.find((item) => item.reviewerId === reviewerId)?.counted ?? [];
-  const at = counted.indexOf(deliveryId);
+  const { field, cap } = CLAIM_LISTS[list];
+  const held = bundle.inline.find((item) => item.reviewerId === reviewerId)?.[field] ?? [];
+  const at = held.indexOf(deliveryId);
   if (at !== -1) {
     return at + 1;
   }
-  if (counted.length >= CAPS.inlineCommentsPerPrPerReviewer) {
+  if (held.length >= cap) {
     return null;
   }
-  return db.claimInline(repoId, number, { reviewerId, reviewerIsBot: false, deliveryId });
+  return db.claimPlace(repoId, number, list, { reviewerId, reviewerIsBot: false, deliveryId });
 }
 
 /**
- * The PR as a claimed inline comment found it: `rank - 1` comments by its reviewer before it, or a full cap
- * when it got no rank, whatever the plan phase read. The scorer's points, Ink and counter follow from that.
+ * The PR as a delivery found it once it has its rank: `rank - 1` of its reviewer's kind before it, or a full
+ * cap when it got no rank, whatever the plan phase read. The scorer's points and counters follow from that.
  */
-function withInlineRank(prState: PRState, reviewerId: number, rank: number | null): PRState {
+function withRank(
+  prState: PRState,
+  reviewerId: number,
+  list: ClaimList,
+  rank: number | null,
+): PRState {
   const key = String(reviewerId);
   const counters = prState.reviewerCounters[key] ?? { decisions: 0, comments: 0, inline: 0 };
-  const inline = rank === null ? CAPS.inlineCommentsPerPrPerReviewer : rank - 1;
+  const before = rank === null ? CLAIM_LISTS[list].cap : rank - 1;
   return {
     ...prState,
-    reviewerCounters: { ...prState.reviewerCounters, [key]: { ...counters, inline } },
+    reviewerCounters: { ...prState.reviewerCounters, [key]: { ...counters, [list]: before } },
   };
+}
+
+/**
+ * The PR as a submitted review should see it: with the inline comments that came with it. GitHub sends one
+ * `pull_request_review` webhook and one `pull_request_review_comment` webhook per inline comment, handled by
+ * Lambdas in parallel, so the plan's read can miss comments of the very review being scored, and with them
+ * the Charms, Pledges, Moguls and Feats that count them. A live review therefore waits a moment, then reads
+ * the PR once more and takes the inline counts (only those) from that read. A redelivered or old review has
+ * nothing to wait for and only reads. GitHub does not guarantee the order of its deliveries, and a comment
+ * that is processed later than the settle time is still missed by its review (it scores its own points all
+ * the same).
+ */
+async function withSettledInline(
+  ctx: Execution,
+  bundle: PRBundle,
+  event: ReviewSubmittedEvent,
+  prState: PRState,
+  now: number,
+): Promise<PRState> {
+  const { repoId, number } = event.pr;
+  const counted = bundle.inline.find((item) => item.reviewerId === event.actor.id)?.counted ?? [];
+  // A full list cannot grow, and history has no comments on the way.
+  if (counted.length >= CAPS.inlineCommentsPerPrPerReviewer || isBackfill(event)) {
+    return prState;
+  }
+  const settle = ctx.reviewSettleMs ?? REVIEW_SETTLE_MS;
+  const live =
+    event.submittedAt !== null && Math.abs(now - Date.parse(event.submittedAt)) <= LIVE_REVIEW_MS;
+  if (live && settle > 0) {
+    await ctx.waits.sleep(settle);
+  }
+  const fresh = await ctx.db.getPR(repoId, number);
+  const reviewerCounters = { ...prState.reviewerCounters };
+  for (const { reviewerId, count } of fresh.inline) {
+    const key = String(reviewerId);
+    const counters = reviewerCounters[key] ?? { decisions: 0, comments: 0, inline: 0 };
+    reviewerCounters[key] = { ...counters, inline: count };
+  }
+  return { ...prState, reviewerCounters };
 }
 
 function reviewTime(submittedAt: string | null): string {
   return submittedAt !== null && REVIEW_TIME.test(submittedAt) ? submittedAt : UNKNOWN_REVIEW_TIME;
+}
+
+/** The capped list an event takes a place in; null for the events that have no per-reviewer cap. */
+function claimListOf(event: PullRequestEvent): ClaimList | null {
+  switch (event.kind) {
+    case 'review_comment_created':
+      return 'inline';
+    case 'review_submitted':
+      return event.state === 'COMMENTED' ? 'comments' : 'decisions';
+    default:
+      return null;
+  }
 }
 
 async function executePullRequest(
@@ -767,7 +836,9 @@ async function executePullRequest(
 ): Promise<void> {
   const { event, bundle } = plan;
   const { pr } = event;
-  const prState = buildPRState(bundle, pr, plan.authorMerges);
+  // A redelivery finds the review record its earlier attempt wrote; a review must not count itself.
+  const others = bundle.reviews.filter((review) => review.deliveryId !== deliveryId);
+  const prState = buildPRState({ ...bundle, reviews: others }, pr, plan.authorMerges);
 
   // The scorer is the single authority on what the event does to the PR (review rounds, pushes, the
   // review record, the inline tally). Score once for the PR side, with the real player when there is one.
@@ -794,11 +865,25 @@ async function executePullRequest(
       deliveryId,
     });
   }
-  // A comment on one's own PR never counts. Any other takes its place under the cap before it is scored.
+  // A player's review or comment on someone else's PR takes its place under the cap before it is scored (one
+  // on their own PR never counts).
   let actorState = prState;
-  if (event.kind === 'review_comment_created' && plan.actor && event.actor.id !== pr.author.id) {
-    const rank = await inlineRank(ctx.db, bundle, pr.repoId, pr.number, event.actor.id, deliveryId);
-    actorState = withInlineRank(prState, event.actor.id, rank);
+  const list = claimListOf(event);
+  if (list !== null && plan.actor && !event.actor.isBot && event.actor.id !== pr.author.id) {
+    const rank = await placeRank(
+      ctx.db,
+      bundle,
+      pr.repoId,
+      pr.number,
+      list,
+      event.actor.id,
+      deliveryId,
+    );
+    actorState = withRank(prState, event.actor.id, list, rank);
+    // A review over its cap scores nothing, so it has no comments to wait for.
+    if (event.kind === 'review_submitted' && rank !== null) {
+      actorState = await withSettledInline(ctx, bundle, event, actorState, now);
+    }
   }
 
   if (plan.actor && SCORING_KINDS.has(event.kind)) {

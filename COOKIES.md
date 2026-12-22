@@ -1,6 +1,6 @@
 # Cookies and local storage
 
-_Last updated: 9 November 2026_
+_Last updated: 22 December 2026_
 
 **Mergescape sets no tracking cookies.** It keeps three small items in your browser's local storage on this device, and nothing else. While you sign in, the game's server sets one strictly necessary cookie (`__Host-mergescape-oauth`) on its own address for at most ten minutes, to tie the sign-in that comes back from GitHub to the browser that started it; it holds a random token and nothing about you, and the server clears it when the sign-in finishes. This page lists them, says how to clear them, explains what GitHub's own cookies do while you sign in, and describes the sound and analytics choices. The client shows the same page at `#/cookies`, and the two are kept in step. For everything else about your data, see [PRIVACY.md](PRIVACY.md).
 

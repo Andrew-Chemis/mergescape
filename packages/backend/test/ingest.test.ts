@@ -219,10 +219,17 @@ describe('ingest: signed fixture deliveries end to end', () => {
         reviewerIsBot: false,
         state: 'APPROVED',
         submittedAt: '2026-11-09T10:00:00Z',
+        deliveryId: expect.any(String),
       },
     ]);
     expect(pr.inline).toEqual([
-      { reviewerId: REVIEWER_ID, count: 1, counted: [expect.any(String)] },
+      {
+        reviewerId: REVIEWER_ID,
+        count: 1,
+        counted: [expect.any(String)],
+        countedDecisions: [pr.reviews[0]?.deliveryId],
+        countedComments: [],
+      },
     ]);
   });
 

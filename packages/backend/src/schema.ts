@@ -158,6 +158,10 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     // On INLINE# only: the delivery ids of the comments counted, in order (a list). Like the PR's `counted`,
     // bookkeeping so a delivery that is processed again keeps its place under the cap and is not counted twice.
     'counted',
+    // On INLINE# only: the same lists for the reviews that hold a scoring place, decisions (approvals and
+    // change requests) and comment-only reviews.
+    'counted_decisions',
+    'counted_comments',
   ],
   // INSTALL#<id> / META. `ttl` tombstones a deleted installation (the ingest role cannot DeleteItem).
   INSTALL: ['account_id', 'repo_ids', 'suspended', 'ttl'],

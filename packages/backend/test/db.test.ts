@@ -1,6 +1,8 @@
+import { Readable } from 'node:stream';
+import { GetItemCommand } from '@aws-sdk/client-dynamodb';
 import { charmDefinition, emptySkillXp, makeCharm, starterDeck } from '@mergescape/shared';
 import type { PullRequestFacts, RunState } from '@mergescape/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DELIVERY_TTL_SECONDS,
   EVENT_TTL_SECONDS,
@@ -10,6 +12,7 @@ import {
 } from '../src/db';
 import type { Db, EventRow } from '../src/db';
 import { deliveryKey, prMetaKey, profileKey } from '../src/keys';
+import { createDynamoClient, DYNAMODB_MAX_ATTEMPTS } from '../src/runtime';
 import { ALLOWED_ATTRIBUTES, assertItemAllowed, SchemaViolationError } from '../src/schema';
 import { auditSchema, makeDb } from './support';
 
@@ -351,16 +354,24 @@ describe('PR facts and reviews', () => {
       deliveryId: 'd-review-2',
     });
     const comment = { reviewerId: 2002002, reviewerIsBot: false };
-    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c1' })).toBe(1);
-    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c2' })).toBe(2);
-    expect(await db.claimInline(424242, 17, { ...comment, deliveryId: 'd-c1' })).toBe(1);
+    expect(await db.claimPlace(424242, 17, 'inline', { ...comment, deliveryId: 'd-c1' })).toBe(1);
+    expect(await db.claimPlace(424242, 17, 'inline', { ...comment, deliveryId: 'd-c2' })).toBe(2);
+    expect(await db.claimPlace(424242, 17, 'inline', { ...comment, deliveryId: 'd-c1' })).toBe(1);
 
     const bundle = await db.getPR(424242, 17);
-    expect(bundle.reviews.map((r) => [r.reviewerId, r.state])).toEqual([
-      [7, 'COMMENTED'],
-      [2002002, 'APPROVED'],
+    expect(bundle.reviews.map((r) => [r.reviewerId, r.state, r.deliveryId])).toEqual([
+      [7, 'COMMENTED', 'd-review-2'],
+      [2002002, 'APPROVED', 'd-review'],
     ]);
-    expect(bundle.inline).toEqual([{ reviewerId: 2002002, count: 2, counted: ['d-c1', 'd-c2'] }]);
+    expect(bundle.inline).toEqual([
+      {
+        reviewerId: 2002002,
+        count: 2,
+        counted: ['d-c1', 'd-c2'],
+        countedDecisions: [],
+        countedComments: [],
+      },
+    ]);
     expect(fake.snapshot().find((item) => String(item.SK).startsWith('REVIEW#'))).toMatchObject({
       pr_key: 'PR#424242#17',
       reviewer_is_bot: false,
@@ -371,7 +382,7 @@ describe('PR facts and reviews', () => {
   it('gives a reviewer ten ranks per PR, and a counted delivery its own rank again', async () => {
     const { fake, db } = makeDb();
     const claim = (deliveryId: string, reviewerId = 7, number = 17) =>
-      db.claimInline(424242, number, { reviewerId, reviewerIsBot: false, deliveryId });
+      db.claimPlace(424242, number, 'inline', { reviewerId, reviewerIsBot: false, deliveryId });
     for (let rank = 1; rank <= 10; rank += 1) {
       expect(await claim(`d-${rank}`)).toBe(rank);
     }
@@ -390,6 +401,41 @@ describe('PR facts and reviews', () => {
       reviewer_is_bot: false,
       inline_comment_count: 10,
       counted: Array.from({ length: 10 }, (_, i) => `d-${i + 1}`),
+    });
+    auditSchema(fake);
+  });
+
+  it('caps decisions and comment reviews apart, on the record the inline comments use', async () => {
+    const { fake, db } = makeDb();
+    const claim = (list: 'inline' | 'decisions' | 'comments', deliveryId: string) =>
+      db.claimPlace(424242, 17, list, { reviewerId: 7, reviewerIsBot: false, deliveryId });
+    expect(await claim('decisions', 'd-r1')).toBe(1);
+    expect(await claim('decisions', 'd-r2')).toBe(2);
+    expect(await claim('decisions', 'd-r3')).toBeNull();
+    expect(await claim('decisions', 'd-r1')).toBe(1);
+    expect(await claim('comments', 'd-n1')).toBe(1);
+    expect(await claim('comments', 'd-n2')).toBeNull();
+    // A record that only reviews have written to has no inline comments yet.
+    expect((await db.getPR(424242, 17)).inline).toEqual([
+      {
+        reviewerId: 7,
+        count: 0,
+        counted: [],
+        countedDecisions: ['d-r1', 'd-r2'],
+        countedComments: ['d-n1'],
+      },
+    ]);
+    expect(await claim('inline', 'd-c1')).toBe(1);
+    expect(fake.peek('PR#424242#17', 'INLINE#7')).toEqual({
+      PK: 'PR#424242#17',
+      SK: 'INLINE#7',
+      pr_key: 'PR#424242#17',
+      reviewer_id: 7,
+      reviewer_is_bot: false,
+      inline_comment_count: 1,
+      counted: ['d-c1'],
+      counted_decisions: ['d-r1', 'd-r2'],
+      counted_comments: ['d-n1'],
     });
     auditSchema(fake);
   });
@@ -1068,8 +1114,10 @@ describe('schema guard', () => {
         'state',
         'submitted_at',
         'inline_comment_count',
-        // Bookkeeping, not a fact: the deliveries counted on a reviewer's inline record.
+        // Bookkeeping, not facts: the deliveries counted on a reviewer's record, under each cap.
         'counted',
+        'counted_decisions',
+        'counted_comments',
       ].sort(),
     );
     for (const forbidden of [
@@ -1212,5 +1260,78 @@ describe('schema guard', () => {
     expect(() => assertItemAllowed('STATE', { PK: 'STATE#x', SK: 'META', token: 'x' })).toThrow(
       SchemaViolationError,
     );
+  });
+});
+
+describe('a throttled DynamoDB call', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * The real client over a wire that is throttled `throttles` times and then answers, with the SDK's waits
+   * on fake timers and every one as long as it can be.
+   */
+  async function read(throttles: number) {
+    let calls = 0;
+    const client = createDynamoClient({
+      region: 'us-east-1',
+      credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
+      requestHandler: {
+        handle: () => {
+          calls += 1;
+          const throttled = calls <= throttles;
+          const body = throttled
+            ? {
+                __type: 'com.amazonaws.dynamodb.v20120810#ProvisionedThroughputExceededException',
+                message: 'The level of configured provisioned throughput was exceeded.',
+              }
+            : {};
+          return Promise.resolve({
+            response: {
+              statusCode: throttled ? 400 : 200,
+              headers: {},
+              body: Readable.from([Buffer.from(JSON.stringify(body))]),
+            },
+          });
+        },
+      },
+    });
+    // Only the waits are faked: the client also does real asynchronous work between them.
+    vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.spyOn(Math, 'random').mockReturnValue(0.999999);
+    let waited = 0;
+    let settled = false;
+    const outcome = client
+      .send(new GetItemCommand({ TableName: 't', Key: { PK: { S: 'a' }, SK: { S: 'b' } } }))
+      .then(
+        () => 'answered',
+        (error: unknown) => (error as Error).name,
+      )
+      .finally(() => {
+        waited = Date.now() - NOW;
+        settled = true;
+      });
+    while (!settled) {
+      await new Promise((done) => setImmediate(done));
+      await vi.advanceTimersToNextTimerAsync();
+    }
+    return { outcome: await outcome, calls, waited };
+  }
+
+  it('is tried again until the table answers', async () => {
+    const got = await read(DYNAMODB_MAX_ATTEMPTS - 1);
+    expect(got).toMatchObject({ outcome: 'answered', calls: 5 });
+    // 500 + 1,000 + 2,000 + 4,000 ms at the very most.
+    expect(got.waited).toBeGreaterThan(7_400);
+    expect(got.waited).toBeLessThan(7_500);
+  });
+
+  it('is given up after five tries', async () => {
+    expect(await read(Infinity)).toMatchObject({
+      outcome: 'ProvisionedThroughputExceededException',
+      calls: DYNAMODB_MAX_ATTEMPTS,
+    });
   });
 });
