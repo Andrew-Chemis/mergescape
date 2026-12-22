@@ -110,18 +110,18 @@ reported here as it gave them.
 
 | Finding | State |
 | --- | --- |
-| Webhooks arriving together fail on the profile lock: 4 of 10 lost, 22 of 30 (F-09) | Fixed, not merged |
-| The inline comment and Ink limits leak in those bursts (F-15) | Fixed, not merged |
-| The free Raid pack offers an upgraded Pledge in 367 of 1,000 seeds (F-23) | Fixed, not merged |
+| Webhooks arriving together fail on the profile lock: 4 of 10 lost, 22 of 30 (F-09) | Fixed in [PR 19](https://github.com/Andrew-Chemis/mergescape/pull/19), not merged |
+| The inline comment and Ink limits leak in those bursts (F-15) | Fixed in [PR 19](https://github.com/Andrew-Chemis/mergescape/pull/19), not merged |
+| The free Raid pack offers an upgraded Pledge in 367 of 1,000 seeds (F-23) | Fixed in [PR 19](https://github.com/Andrew-Chemis/mergescape/pull/19), not merged |
 | `ingest` is capped at 10 at a time, so a larger burst is expected to be throttled and lost (F-57, F-59) | Open, untested on AWS |
 | If a review is handled before its inline comments, Charms and Pledges that count comments miss them (F-15) | Open, GitHub's order unconfirmed |
 | Two reviews by one person handled at the same instant can both pass the limit (F-15) | Open, unlikely |
-| The table's 5 write units under retries (F-59) | Open, untested |
+| At 5 write units, two 31-webhook review bursts within a couple of minutes could be throttled and lost (F-57, F-59) | Open, an estimate, untested on AWS |
 
 The cap of 10 is already live: today's deploy ran with it on and found nothing to
 change. AWS only accepts a cap that leaves 100 unreserved, so the account's quota is
 probably well above 10. Raising the cap, as the scan suggests, and resending failed deliveries (rank 6) both
-address the fourth finding. Do the resend first, because it also covers outages.
+address the fourth finding, and the resend also covers the last one. Do the resend first, because it also covers outages.
 
 ### Cheaper to change the release than the code
 
