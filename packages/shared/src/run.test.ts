@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { utcDay } from './calendar';
 import { applyFounderBoard } from './moguls';
 import {
-  addWeeklyXp,
+  addWeeklyScore,
   actTargets,
   biomeFor,
   clearAct,
@@ -26,6 +27,8 @@ import {
   prStateFor,
   REVIEWER_ID,
   settledPlayer,
+  NOW,
+  BOSS_NOW,
 } from './test-builders';
 import { ACT_IDS, BIOMES } from './constants';
 import type { MogulId, PlayerState, RunState, ShopStock } from './types';
@@ -62,48 +65,64 @@ describe('median', () => {
 });
 
 describe('act targets (Requirement 6.2 to 6.4)', () => {
-  const targets = (history: number[]) => Object.values(actTargets(history));
+  /** Targets as [scout, raid, boss]; a Zone of 1 makes work and XP the same number. */
+  const targets = (workHistory: number[], zone: number = 1) =>
+    Object.values(actTargets(workHistory, zone));
 
-  it('a new player has a flat 2,000: 1,200 / 2,000 / 3,000', () => {
-    expect(actTargets([])).toEqual({ scout: 1200, raid: 2000, boss: 3000 });
+  it('no history is a flat 2,000 XP at any Zone: 800 / 1,300 / 1,800', () => {
+    expect(actTargets([], 1)).toEqual({ scout: 800, raid: 1300, boss: 1800 });
+    expect(targets([], 500)).toEqual([800, 1300, 1800]);
   });
 
-  it('under 3 weeks of history is still flat (and still capped by 2x last week)', () => {
-    expect(targets([100000, 100000])).toEqual([1200, 2000, 3000]);
-    expect(targets([300])).toEqual([600, 600, 600]);
-    expect(targets([800])).toEqual([1200, 1600, 1600]);
+  it('one closed week: the flat 2,000 is the floor, the week itself lifts the base past it', () => {
+    // Base max(2000, 100 x 2) = 2000, capped at 2 x 100 x 2 = 400.
+    expect(targets([100], 2)).toEqual([400, 400, 400]);
+    // 800 x 1 is under the floor; the cap (1,600) takes the Boss.
+    expect(targets([800])).toEqual([800, 1300, 1600]);
+    // Base 5000 x 2 = 10,000, over the floor and under the cap of 20,000.
+    expect(targets([5000], 2)).toEqual([4000, 6500, 9000]);
   });
 
-  it('from 3 weeks on it is 60 / 100 / 150% of the median', () => {
-    expect(targets([500, 1000, 1500])).toEqual([600, 1000, 1500]);
-    expect(targets([2000, 2000, 2000])).toEqual([1200, 2000, 3000]);
+  it('two closed weeks: still floored at 2,000, still capped by the last one', () => {
+    expect(targets([3000, 5000])).toEqual([1600, 2600, 3600]);
+    expect(targets([500, 700])).toEqual([800, 1300, 1400]);
+  });
+
+  it('from 3 weeks on it is 40 / 65 / 90% of the median work times Zone, with no floor', () => {
+    expect(targets([500, 1000, 1500])).toEqual([400, 650, 900]);
+    expect(targets([100, 100, 100])).toEqual([40, 65, 90]);
+    expect(targets([1000, 1000, 1000], 10)).toEqual([4000, 6500, 9000]);
   });
 
   it('uses only the last 8 weeks', () => {
     const history = [1_000_000, 1_000_000, 1_000_000, 100, 200, 300, 400, 500, 600, 700, 800];
     expect(median(history.slice(-8))).toBe(450);
-    expect(targets(history)).toEqual([270, 450, 675]);
+    expect(targets(history)).toEqual([180, 293, 405]);
   });
 
-  it('rounds each target', () => {
-    expect(targets([1001, 1001, 1001])).toEqual([601, 1001, 1502]);
+  it('rounds each target, and the ceiling', () => {
+    expect(targets([1001, 1001, 1001])).toEqual([400, 651, 901]);
+    // A ceiling of 2 x 1 x 2.378 = 4.76 rounds to 5.
+    expect(targets([1000, 1000, 1], 2.378)).toEqual([5, 5, 5]);
   });
 
-  it('never exceeds 2x last week: a vacation week eases the next run', () => {
-    const quiet = [...Array(7).fill(2000), 100];
+  it('never exceeds 2x last week of work priced at the current Zone', () => {
+    const quiet = [...Array<number>(7).fill(2000), 100];
     expect(median(quiet.slice(-8))).toBe(2000);
     expect(targets(quiet)).toEqual([200, 200, 200]);
-    const lull = [2000, 2000, 2000, 2000, 2000, 2000, 2000, 700];
-    expect(targets(lull)).toEqual([1200, 1400, 1400]);
+    expect(targets(quiet, 10)).toEqual([2000, 2000, 2000]);
+    const lull = [2000, 2000, 2000, 2000, 2000, 2000, 2000, 500];
+    expect(targets(lull)).toEqual([800, 1000, 1000]);
   });
 
   it('a big last week does not lift the ceiling above the median-based target', () => {
-    expect(targets([100, 100, 100, 5000])).toEqual([60, 100, 150]);
+    expect(targets([100, 100, 100, 5000])).toEqual([40, 65, 90]);
   });
 
   it('a last week of exactly 0 carries no cap, and an idle median falls back to the flat base', () => {
-    expect(targets([2000, 2000, 2000, 0])).toEqual([1200, 2000, 3000]);
-    expect(targets([0, 0, 0, 0])).toEqual([1200, 2000, 3000]);
+    expect(targets([2000, 2000, 2000, 0])).toEqual([800, 1300, 1800]);
+    expect(targets([0, 0, 0, 0], 50)).toEqual([800, 1300, 1800]);
+    expect(targets([0], 50)).toEqual([800, 1300, 1800]);
   });
 });
 
@@ -130,13 +149,14 @@ describe('startRun (Requirement 6.1)', () => {
   const monday = at('2026-11-09T00:05:00Z');
 
   it('creates the week: key, Scout act, targets, a Mogul, a hand of 5, the seed, a closed shop', () => {
-    const { run } = startRun({ player, now: monday, seed: 4242, history: [] });
+    const { run } = startRun({ player, now: monday, seed: 4242, workHistory: [] });
     expect(run).toMatchObject({
       weekKey: '2026-46',
       act: 'scout',
       clearedActs: [],
       weeklyXp: 0,
-      targets: { scout: 1200, raid: 2000, boss: 3000 },
+      targets: { scout: 800, raid: 1300, boss: 1800 },
+      weeklyWork: 0,
       played: [],
       shopSeed: 4242,
       shop: null,
@@ -162,25 +182,25 @@ describe('startRun (Requirement 6.1)', () => {
   it('gives the player the Mogul, the rest of the bag, and an empty week', () => {
     const dirty: PlayerState = {
       ...player,
-      week: { loadedDiceUsed: true },
+      week: { loadedDiceUsed: true, act: 'boss' },
       pledges: { played: [], progress: { strike: 2 }, completed: ['strike'] },
       moguls: { ...player.moguls, chain: 9 },
     };
-    const result = startRun({ player: dirty, now: monday, seed: 4242, history: [] });
+    const result = startRun({ player: dirty, now: monday, seed: 4242, workHistory: [] });
     expect(result.player.moguls.current).toBe(result.run.mogul);
     expect(result.player.moguls.bag).toHaveLength(5);
     expect(result.player.moguls.bag).not.toContain(result.run.mogul);
     expect(result.player.moguls.chain).toBe(0);
     expect(result.player.pledges).toEqual({ played: [], progress: {}, completed: [] });
-    expect(result.player.week.loadedDiceUsed).toBe(false);
+    expect(result.player.week).toEqual({ loadedDiceUsed: false, act: 'scout' });
     expect(dirty.moguls.chain).toBe(9);
   });
 
   it('is deterministic in the seed, so a retried rollover creates the same run', () => {
-    const a = startRun({ player, now: monday, seed: 77, history: [1000, 2000, 3000] });
-    const b = startRun({ player, now: monday, seed: 77, history: [1000, 2000, 3000] });
+    const a = startRun({ player, now: monday, seed: 77, workHistory: [1000, 2000, 3000] });
+    const b = startRun({ player, now: monday, seed: 77, workHistory: [1000, 2000, 3000] });
     expect(b).toEqual(a);
-    const other = startRun({ player, now: monday, seed: 78, history: [1000, 2000, 3000] });
+    const other = startRun({ player, now: monday, seed: 78, workHistory: [1000, 2000, 3000] });
     expect(other.run.shopSeed).toBe(78);
   });
 
@@ -192,7 +212,7 @@ describe('startRun (Requirement 6.1)', () => {
         player: current,
         now: monday + week * 7 * 86_400_000,
         seed: 100 + week,
-        history: [],
+        workHistory: [],
       });
       drawn.push(next.run.mogul);
       current = next.player;
@@ -202,7 +222,9 @@ describe('startRun (Requirement 6.1)', () => {
 
   it('draws a smaller hand from a smaller deck', () => {
     const small = { ...player, deck: player.deck.slice(0, 2) };
-    expect(startRun({ player: small, now: monday, seed: 1, history: [] }).run.hand).toHaveLength(2);
+    expect(
+      startRun({ player: small, now: monday, seed: 1, workHistory: [] }).run.hand,
+    ).toHaveLength(2);
   });
 
   it("returns a Charm last week's Board still held, and the old Founder does not act in the new week", () => {
@@ -220,7 +242,7 @@ describe('startRun (Requirement 6.1)', () => {
       player: stale,
       now: at('2026-11-11T00:05:00Z'),
       seed: 5,
-      history: [],
+      workHistory: [],
     });
     expect(result.boardEvents.map((event) => event.kind)).toEqual(['returned']);
     expect(result.player.charms.map((entry) => entry.id)).toEqual(['lantern', 'hot-potato']);
@@ -260,7 +282,8 @@ describe('carrying week state between the run item and the player', () => {
       ...player,
       moguls: { ...player.moguls, chain: 3 },
       pledges: { ...player.pledges, progress: { tidy: 1 }, completed: ['defend'] },
-      week: { loadedDiceUsed: true },
+      // The act belongs to the run: whatever the player carries, `runWithPlayer` leaves it alone.
+      week: { loadedDiceUsed: true, act: 'boss' },
     };
     const saved = runWithPlayer(run, moved);
     expect(saved).toMatchObject({
@@ -270,8 +293,17 @@ describe('carrying week state between the run item and the player', () => {
       pledgesCompleted: ['defend'],
       loadedDiceUsed: true,
     });
+    expect(saved.act).toBe('scout');
     expect(playerWithRun(createPlayerState(1), saved).week.loadedDiceUsed).toBe(true);
-    expect(addWeeklyXp(saved, 45).weeklyXp).toBe(100);
+    const added = addWeeklyScore(saved, { xp: 45, work: 20 });
+    expect([added.weeklyXp, added.weeklyWork]).toEqual([100, 20]);
+    expect(addWeeklyScore(added, { xp: 0, work: 0 })).toEqual(added);
+  });
+
+  it('playerWithRun carries the run act to the scorer, and null once the Boss is beaten', () => {
+    for (const act of ['scout', 'raid', 'boss', null] as const) {
+      expect(playerWithRun(createPlayerState(1), makeRun({ act })).week.act).toBe(act);
+    }
   });
 });
 
@@ -455,9 +487,9 @@ describe('a week of events (Requirement 6: act transitions, gold and Renown)', (
       player: start,
       now: Date.parse('2026-11-09T00:05:00Z'),
       seed: 31,
-      history: [],
+      workHistory: [],
     });
-    run = { ...run, targets: { scout: 400_000, raid: 900_000, boss: 1_500_000 } };
+    run = { ...run, targets: { scout: 40_000, raid: 90_000, boss: 150_000 } };
     let expectedGold = 0;
     const clears: { act: string; call: number }[] = [];
     for (let call = 1; call <= 40; call += 1) {
@@ -467,9 +499,10 @@ describe('a week of events (Requirement 6: act transitions, gold and Renown)', (
       });
       const state = prStateFor(pr, { reviews: [{ reviewerId: REVIEWER_ID, state: 'APPROVED' }] });
       const when = Date.parse('2026-11-09T12:00:00Z') + call * 3_600_000;
+      player = playerWithRun(player, run);
       const result = score(mergedEvent(pr), player, state, when);
       player = applyScoreResult(player, state, result).player;
-      run = runWithPlayer(addWeeklyXp(run, result.xp), player);
+      run = runWithPlayer(addWeeklyScore(run, result), player);
       expectedGold += goldForPoints(result.points, result.goldMultiplier);
       const cleared = clearAct(run, player);
       if (cleared !== null) {
@@ -497,7 +530,7 @@ describe('a week of events (Requirement 6: act transitions, gold and Renown)', (
       player,
       now: Date.parse('2026-11-09T00:05:00Z'),
       seed: 3,
-      history: [],
+      workHistory: [],
     });
     player = { ...started.player, moguls: { ...started.player.moguls, current: 'founder' } };
     const wednesday = applyFounderBoard(
@@ -521,5 +554,60 @@ describe('a week of events (Requirement 6: act transitions, gold and Renown)', (
       Date.parse('2026-11-13T09:00:00Z'),
     );
     expect(result.goldMultiplier).toBe(4);
+  });
+});
+
+describe("the Mogul's modifier covers the whole Boss fight (Requirement 7.4)", () => {
+  /** A 50-line reviewed merge: tripled by the Turtleneck once the Boss act is reached. */
+  const merge = () => {
+    const pr = mergedFacts({
+      stats: { additions: 50, deletions: 0, changedFiles: 1, commits: 1 },
+    });
+    const state = prStateFor(pr, { reviews: [{ reviewerId: REVIEWER_ID, state: 'APPROVED' }] });
+    return { event: mergedEvent(pr), state };
+  };
+  /** A player whose daily first-event bonus is claimed on the day of `when`, so only the merge scores. */
+  const settled = (when: number): PlayerState => {
+    const base = settledPlayer(AUTHOR_ID);
+    return { ...base, counters: { ...base.counters, dailyFirstDay: utcDay(when) } };
+  };
+  const scored = (run: RunState, when: number) => {
+    const { event, state } = merge();
+    return score(event, playerWithRun(settled(when), run), state, when);
+  };
+  const plain = () => {
+    const { event, state } = merge();
+    return score(event, settled(NOW), state, NOW);
+  };
+  const raidRun = () =>
+    makeRun({
+      mogul: 'turtleneck',
+      act: 'raid',
+      clearedActs: ['scout'],
+      targets: { scout: 1, raid: 100, boss: 1_000_000 },
+    });
+
+  it('leaves the event that clears the Raid untouched, and is on for the next one, on a Monday', () => {
+    const before = raidRun();
+    const clearing = scored(before, NOW);
+    expect(clearing.points).toBe(plain().points);
+    expect(clearing.monster).toBe('merge-goblin');
+    const cleared = clearAct(addWeeklyScore(before, clearing), settledPlayer(AUTHOR_ID))!;
+    expect(cleared.run.act).toBe('boss');
+    const next = scored(cleared.run, NOW);
+    expect(next.points).toBe(plain().points * 3);
+    expect(next.monster).toBe('turtleneck');
+  });
+
+  it('is off on a Friday while the Raid stands', () => {
+    const friday = scored(raidRun(), BOSS_NOW);
+    expect(friday.points).toBe(plain().points);
+    expect(friday.monster).toBe('merge-goblin');
+  });
+
+  it('stays on after the Boss is beaten', () => {
+    const beaten = { ...raidRun(), act: null };
+    expect(scored(beaten, BOSS_NOW).points).toBe(plain().points * 3);
+    expect(scored(beaten, BOSS_NOW).monster).toBe('turtleneck');
   });
 });

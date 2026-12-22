@@ -18,7 +18,7 @@ A useful test for every feature: *would a senior engineer be slightly embarrasse
 
 | Lesson | Source | What we do with it |
 |---|---|---|
-| The prestige loop is the retention loop; make the first one come sooner than feels right | idle-game practitioner consensus (dev.to "7 idle games in 30 days"; Game Developer "Math of Idle Games"; Gold & Goblins deconstruction) | Renown is a visible prestige counter from week one. The first Boss should fall in the player's **second** week, not the fourth. Act targets for new players are tuned to that. |
+| The prestige loop is the retention loop; make the first one come sooner than feels right | idle-game practitioner consensus (dev.to "7 idle games in 30 days"; Game Developer "Math of Idle Games"; Gold & Goblins deconstruction) | Renown is a visible prestige counter from week one. The first Boss may fall in the player's **first** week and should not wait for the fourth. Act targets for new players are tuned to that. |
 | Retention degrades when long timers dominate; offline progress is a tool but should be bounded | Gold & Goblins deconstruction, GameAnalytics idle benchmarks | Expeditions are 4 to 48 hours, never longer, and always return something. There is no timer the player must babysit. |
 | The early minutes decide everything | multiple idle postmortems | First scored event triggers a scripted first kill, a free Charm, a first expedition that returns in 4 hours, and the first Feat. Day one must contain all four loops in miniature. |
 | Measurement achievements beat completion achievements; cosmetic rewards don't harm intrinsic motivation; currency rewards can | Lucas Blair, "The Cake Is Not a Lie" (Game Developer, 3 parts) | Feats measure scale and skill ("merged a 1,000-file PR with two approvals") rather than "clicked the shop". Rewards are gear and titles with cosmetic weight and a small, capped Power contribution; never gold. |
@@ -129,12 +129,12 @@ Regions (Renown gate → theme → specialises in):
 |---|---|---|---|
 | Koko Woods | 0 | Starter forest, friendly | Timber, Provisions, Leather gear |
 | Crossroads of Wix | 2 | Trading post; every road from here | Mixed, best Charm-pack odds |
-| Orrl Falls | 8 | Waterfall mines | Ore, Iron gear |
-| Silverhall | 16 | Abandoned dwarven hall | Silver (crafting tier), Flux |
-| Koko Deep Woods | 24 | Night version of the starter forest | Lore, Ink, Herald gear |
-| Mazu Deep | 32 | Sea trench, pressure | Mithril, trinkets |
-| Quu Spire | 48 | Tower that goes down, not up | Rune, uniques |
-| The Garbage Collector | 64 | The Spire's floor; it eats unreferenced things | Dragon materials; the only source of **Reclaimed** uniques (gear with a random, named "former owner") |
+| Orrl Falls | 5 | Waterfall mines | Ore, Iron gear |
+| Silverhall | 9 | Abandoned dwarven hall | Silver (crafting tier), Flux |
+| Koko Deep Woods | 14 | Night version of the starter forest | Lore, Ink, Herald gear |
+| Mazu Deep | 20 | Sea trench, pressure | Mithril, trinkets |
+| Quu Spire | 28 | Tower that goes down, not up | Rune, uniques |
+| The Garbage Collector | 38 | The Spire's floor; it eats unreferenced things | Dragon materials; the only source of **Reclaimed** uniques (gear with a random, named "former owner") |
 
 ### 6.3 Why this is the right idle layer
 
@@ -258,11 +258,12 @@ Every reward was checked against Pillar 5. Changes made:
 | Megalith (Feat) | Rewards raw added-line volume even with the approval gate | Cut. Replaced by **Archivist**: 100 thorough reviews of large PRs, which is the work nobody thanks you for. |
 | Clean Record (Feat), Clean Sweep (Pledge) | Penalise closing PRs unmerged, which is healthy hygiene | Cut both. Keeper (Feat) and **Tidy** (Pledge: merge 3 PRs each under 150 lines) replace them. |
 | Night Owl (Charm), Rocket Man night bonus | Mechanically reward working at night | Charm replaced by **Lantern** (+0.5 Power on the first scored event of each day; rewards showing up, not the hour). Rocket Man's night bonus removed. Night Owl and Dawn Patrol Feats become hidden cosmetics with copy that tells you to sleep. |
-| Hot Potato (Charm), Fast Hands (Feat) | Reward speed of approval alone, which is rubber-stamping | Both now apply only to PRs under 200 lines, where a fast review is a good review. |
+| Hot Potato (Charm), Fast Hands (Feat) | Reward speed of approval alone, which is rubber-stamping | Both now apply only to PRs under 200 lines, where a fast review is a good review. Since 2026-12-22 Hot Potato also needs an inline comment from you, so an unread approval earns no extra Power. |
 | Rocket Man and Leather Jacket "unmerged close" penalties | Punish closing PRs | Rocket Man loses the gold penalty; net-negative merges get +1 Power instead. Leather Jacket's chain now resets on a **solo** merge, not on a close. |
 | The Hoodie | 0 XP for anything not merged within 24 h punishes careful review | Now ×2 for PRs merged within 48 h of their **first review**, ×0.75 otherwise: rewards responsiveness, not rushing. |
 | Two-Pizza Boss | Solo merges score 0 for a week hurts solo maintainers who have no one to ask | Solo merges ×0.25 instead of 0. |
 | Thousand-Hand Smith, Hundred Merges Week, Friday Deploy, Rubber Stamp, Self Merge, The Long Haul | Celebrate excess or bad habits | Kept, cosmetic only, never a Feat bonus, with self-aware copy. They are jokes the player is in on. |
+| Tidy (Pledge), 2026-12-22 | Self-merged PRs did not count, so a solo player could finish no starter Pledge | Self-merged PRs under 150 lines count. It pays half when the completing merge is self-merged, small PRs only, once a week, so a reviewed PR is always worth more. |
 
 Unchanged after review: Rubber Duck, Small Hands, Second Pair of Eyes, Grey Beard, Jester's Rebase (Riposte still requires a merge, so requesting changes gratuitously earns nothing), Loaded Dice, Oracle; Strike, Defend, Big Game Hunter, Mentor, Pair Up; The Turtleneck, The Founder; all Craft, Endurance and World Feats.
 
@@ -293,9 +294,9 @@ Sound is opt-in, off by default, nine short samples. Reduced-motion collapses ev
 | 0 | Sign in, install, Town shows the sleeping character. | — |
 | First event | Scripted first kill with expanded ticker, free Common Charm, **first expedition auto-sent to Koko Woods (4 h)**, Feat progress bars appear. | Moment |
 | +4 h | Expedition returns with Leather gloves and Provisions; tooltip: "Send another?" | Daily |
-| Day 1–2 | Scout target (flat 2,000) clears on the first real PR; shop opens with a Common Charm the player can afford. | Weekly (shop) |
-| Day 3–5 | Raid clears; first Forge job (Leather Body, 2 h). | Forge |
-| Day 5–7 | Boss act with the first Mogul; the week is tuned so a normal week clears it. Renown 1. | Weekly (Mogul) |
+| Day 1–2 | Scout target (800 XP, 40% of the flat 2,000) clears; shop opens with a Common Charm the player can afford. | Weekly (shop) |
+| Day 3–5 | Raid clears (1,300 XP) and the Boss act starts; first Forge job (Leather Body, 2 h). | Forge |
+| Day 3–7 | The Boss fight against the first Mogul, never The Founder. The Boss (1,800 XP) may fall in week 1: Renown 1. | Weekly (Mogul) |
 | Week 2 | Crossroads unlocks at Renown 2; first Charm pack from an expedition. | Seasonal |
 
 If the player merges nothing for a week, nothing happens and nothing is said. The character sleeps.
@@ -333,7 +334,7 @@ No energy, no stamina, no daily login reward (streaks only add Endurance points)
 | Activation: first scored event within 7 days of install | ≥70% | The install flow works |
 | First expedition sent manually | ≥80% of activated | The daily loop landed |
 | D7 return (opened the tab) | ≥50% | Daily loop retains |
-| Week-2 Boss clear | ≥40% of activated | Prestige came soon enough |
+| First Boss clear by the end of week 2 | ≥40% of activated | Prestige came soon enough |
 | D30 return | ≥35% | Weekly loop retains |
 | Median daily session | ≤3 min | Sips, not sessions |
 | Players who changed a Charm or gear piece in week 3+ | ≥60% | Expression is real |

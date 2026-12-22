@@ -43,7 +43,7 @@ describe('the six Vouchers (design.md 6.5, Requirement 9.5)', () => {
       ['shrine-pass', 'Shrine Pass'],
       ['overclock', 'Overclock'],
     ]);
-    expect(voucherDefinition('overclock')?.description).toMatch(/1\.6.*1\.65/);
+    expect(voucherDefinition('overclock')?.description).toMatch(/from 1\.25 to 1\.3 /);
     expect(voucherDefinition('nope')).toBeUndefined();
     expect(voucherOf(voucherDefinition('overclock')!)).toEqual({
       id: 'overclock',
@@ -113,7 +113,7 @@ describe('effects', () => {
     expect(shrineCost(owning('shrine-pass'))).toBe(0);
   });
 
-  it('Overclock: Zone exponent 1.65', () => {
+  it('Overclock: Zone exponent 1.30', () => {
     expect(zoneExponentFor([])).toBe(ZONE_EXPONENT);
     expect(zoneExponentFor(['charm-belt'])).toBe(ZONE_EXPONENT);
     expect(zoneExponentFor(['charm-belt', 'overclock'])).toBe(OVERCLOCK_ZONE_EXPONENT);
@@ -123,25 +123,25 @@ describe('effects', () => {
 describe('Overclock changes Zone only for events scored after the purchase (Requirement 9.6)', () => {
   it('sets the exponent on the player at purchase', () => {
     const before = createPlayerState(AUTHOR_ID);
-    expect(before.zoneExponent).toBe(1.6);
+    expect(before.zoneExponent).toBe(1.25);
     const bought = applyVoucher(before, 'overclock');
-    expect(bought.ok && bought.player.zoneExponent).toBe(1.65);
-    expect(before.zoneExponent).toBe(1.6);
+    expect(bought.ok && bought.player.zoneExponent).toBe(1.3);
+    expect(before.zoneExponent).toBe(1.25);
     const other = applyVoucher(before, 'deep-pockets');
-    expect(other.ok && other.player.zoneExponent).toBe(1.6);
+    expect(other.ok && other.player.zoneExponent).toBe(1.25);
   });
 
-  it('an event scored before the purchase keeps its Zone; the next one uses 1.65', () => {
+  it('an event scored before the purchase keeps its Zone; the next one uses 1.30', () => {
     const player = playerAtLevel(23, AUTHOR_ID);
     const pr = createPRState(facts());
     const earlier = score(openedEvent(), player, pr, NOW);
     const bought = applyVoucher(player, 'overclock');
     if (!bought.ok) throw new Error('expected a purchase');
     const later = score(openedEvent(), bought.player, pr, NOW);
-    expect(earlier.zone).toBeCloseTo(Math.pow(24, 1.6), 9);
-    expect(later.zone).toBeCloseTo(Math.pow(24, 1.65), 9);
+    expect(earlier.zone).toBeCloseTo(Math.pow(24, 1.25), 9);
+    expect(later.zone).toBeCloseTo(Math.pow(24, 1.3), 9);
     expect(later.zone).toBeGreaterThan(earlier.zone);
     // The earlier result is a value: buying afterwards cannot change it.
-    expect(earlier.xp).toBe(Math.floor(10 * Math.pow(24, 1.6)));
+    expect(earlier.xp).toBe(Math.floor(10 * Math.pow(24, 1.25)));
   });
 });

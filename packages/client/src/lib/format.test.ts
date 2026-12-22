@@ -165,9 +165,9 @@ describe('breakdownRows', () => {
       '1:Small Hands|+0.5',
       '1:Hot Potato|+1',
       '1:Power|× 2.75',
-      '2:Zone (level 41)|× 395.55',
-      '3:XP|= 261,061',
-      '3:Smithing XP|+261,061',
+      '2:Zone (level 41)|× 106.92',
+      '3:XP|= 70,567',
+      '3:Smithing XP|+70,567',
     ]);
   });
 

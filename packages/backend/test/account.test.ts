@@ -738,7 +738,7 @@ describe('POST /delete', () => {
       charms: [],
       kills: {},
       firstSeen: {},
-      history: [],
+      workHistory: [],
       version: 0,
     });
     const fresh = (await game.get('/me')).body as unknown as MeResponse;

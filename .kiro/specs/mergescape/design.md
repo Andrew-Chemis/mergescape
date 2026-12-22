@@ -15,7 +15,7 @@
 | Identity | GitHub App user authorization (OAuth) → signed session token | One identity for "who is this character" and "whose PRs count" |
 | Data stored | PR/review **metadata only** (ids, logins, counts, timestamps). Never code, diffs, titles, bodies or comment text | Privacy, tiny storage, nothing worth stealing |
 | Level curve | Diablo II's actual Experience table, levels 1–99 | Authentic; 99 is a years-long prestige like D2 |
-| XP scaling | Score per event × `(L+1)^1.6` (your level L), like D2 monster-level scaling | D2's table only works if rewards scale with the zone you farm |
+| XP scaling | Score per event × `(L+1)^1.25` (your level L), like D2 monster-level scaling | D2's table only works if rewards scale with the zone you farm |
 | Scoring | `Points × Power × Zone`. Points from the event, Power from collected Charms (Balatro's Jokers), Zone from your level | Makes "why did I get 4,310 XP" readable and fun |
 | Economy | Balatro's Shop between acts: Charms, Pledge packs, Vouchers, re-roll, all bought with gold that only shipping earns | The shop is where Balatro's decisions live; gold is the player's agency |
 | Weekly loop | Slay the Spire run: 3 Acts (Scout / Raid / Boss) with XP targets, a Shop after each act, Boss modifiers | Gives idle play a weekly arc and a reason to come back |
@@ -40,9 +40,9 @@ Merged PR #412 (+318 / -97, 2 reviewers)
         +  30  reviewed by another human
   ────────────
          240  × Power 2.5  (Grey Beard +1.0, Familiar Path +0.5)
-         600  × Zone 161.56  (Level 23)
+         600  × Zone 53.12  (Level 23)
   ────────────
-  96,936 XP   → Smithing 24!
+  31,872 XP   → Smithing 24!
 ```
 
 **Idle rhythm.** One tab-open per day is plenty. The weekly run resolves whether or not you watch. Nothing decays. There is no energy, no timer that expires, no streak punishment (streaks only add).
@@ -111,7 +111,7 @@ Therefore an **agentic power user** is modelled as ≈10–15 merged PRs/week, 1
 
 1. **Merge is the scoring event.** Opening is a small down payment. Unmerged PRs never pay out the rest.
 2. **LoC is log-scaled and capped**, so a 4,000-line agent dump is worth ~2× a 300-line PR, not 13×.
-3. **Reviewing is weighted close to authoring.** The game is about review; a reviewer approving another person's PR should feel as good as merging their own.
+3. **Reviewing is weighted close to authoring.** The game is about review, so approving another person's PR always pays well. One merge still pays more than one approval, because it stands for more work and an approval can be given without reading.
 4. **Human-in-the-loop is rewarded** ("party bonus"), matching the merge-rate data: PRs with another human approval merge far more reliably.
 
 ### 4.2 Points (base score per event)
@@ -129,7 +129,7 @@ Therefore an **agentic power user** is modelled as ≈10–15 merged PRs/week, 1
 | Riposte | +15 | Smithing | Your PR received CHANGES_REQUESTED and then merged (you addressed feedback) |
 | PR closed unmerged | 0 | — | Never penalised anywhere: closing a PR is healthy |
 | Daily first-event | +20 | Endurance | Once per UTC day |
-| Weekly streak | +50 × consecutive weeks (cap 10) | Endurance | Awarded at run end if ≥1 merged or ≥3 reviews that week |
+| Weekly streak | +50 × active weeks (cap 10); a missed week pauses the count and never resets it | Endurance | Awarded at run end if ≥1 merged or ≥3 reviews that week |
 
 Excluded entirely: any account whose login ends in `[bot]` or whose `type` is `Bot`; PRs to non-default branches are 50% (stacked-PR friendly, not zero; a payload that does not name its base branch is treated as non-default); forks count normally.
 
@@ -139,7 +139,7 @@ Excluded entirely: any account whose login ends in `[bot]` or whose `type` is `B
 
 ### 4.4 Zone multiplier (Diablo scaling)
 
-`Zone(L) = (L + 1)^1.6`, where L is your **character level** at the moment of the event.
+`Zone(L) = (L + 1)^1.25`, where L is your **character level** at the moment of the event.
 
 `XP = floor(Points × Power × Zone(L))`. Character XP and the credited Skill both receive it.
 
@@ -147,10 +147,10 @@ Excluded entirely: any account whose login ends in `[bot]` or whose `type` is `B
 
 | Situation | Points | Power | Level | XP |
 |---|---|---|---|---|
-| First merged PR, 120 LoC, solo | (90+71)×0.5 = 80 | 1 | 1 | 80 × 1 × 3.03 = **242** (48% to level 2) |
-| Merged 300 LoC PR, approved by teammate, lvl 23 | 90+112+30 = 232 | 3.5 | 23 | 232×3.5×161.56 = **131,187** |
-| Approve a PR, lvl 23 | 40 | 3.5 | 23 | 40×3.5×161.56 = **22,618** |
-| Approve + 6 inline comments, lvl 60 | 40 + 30 | 5 | 60 | 70×5×718.67 = **251,529** (next level needs 11M) |
+| First merged PR, 120 LoC, solo | (90+71)×0.5 = 80 | 1 | 1 | 80 × 1 × 2.38 = **190** (38% to level 2) |
+| Merged 300 LoC PR, approved by teammate, lvl 23 | 90+112+30 = 232 | 3.5 | 23 | 232×3.5×53.12 = **43,134** |
+| Approve a PR, lvl 23 | 40 | 3.5 | 23 | 40×3.5×53.12 = **7,436** |
+| Approve + 6 inline comments, lvl 60 | 40 + 30 | 5 | 60 | 70×5×170.48 = **59,666** (next level needs 11M) |
 
 ---
 
@@ -180,21 +180,17 @@ L80 681,027,665 L90 1,618,470,619 L99 3,520,485,254
 
 **Vocation** (title, recomputed weekly from skill XP share): Smith (≥55% Smithing), Warden (≥55% Vigilance), Herald (≥35% Oratory), Pilgrim (≥25% Endurance), otherwise **Journeyman**. Titles are cosmetic plus a themed Charm offer.
 
-### 5.3 Pacing (simulated with the exact table, exponent 1.6)
+### 5.3 Pacing (simulated with the exact table, exponent 1.25)
 
-Weekly points: power user ≈ 2,000 (12 merges + 20 reviews + misc), casual ≈ 500 (3 merges + 5 reviews).
+Weekly points under the rules of §4.2: a power player ≈ 4,000 and a modest player ≈ 1,300, plus up to 500 streak points. Median time to reach a level, over 12 simulated runs of an engaged player who shops well and visits daily:
 
-| Milestone | Power user, avg Power 2.5 | Casual, avg Power 1.5 |
+| Milestone | Power player | Modest player |
 |---|---|---|
-| Level 10 | 2 weeks | 6 weeks |
-| Level 30 | 8 weeks | ~1 year |
-| Level 50 | 7 months | ~5 years |
-| Level 70 | 1.8 years | — |
-| Level 80 | 3.3 years | — |
-| Level 90 | 6 years | — |
-| Level 99 | ~11 years | — |
+| Level 30 | 8 weeks | 4 months |
+| Level 50 | 6 months | 14 months |
+| Level 70 | 17 months | over 3 years |
 
-Power grows as Charms accumulate, so real pace is somewhat faster than the table. 99 is intentionally mythic, exactly as in D2. If this feels too slow after a month of real data, the single knob is the exponent (1.8 roughly halves every milestone).
+99 is intentionally mythic, exactly as in D2. The original estimate assumed far fewer points a week than the rules pay; research.md §3 keeps it and records why the exponent moved from 1.6 to 1.25. The exponent should not change once players have levels.
 
 ---
 
@@ -204,13 +200,13 @@ Power grows as Charms accumulate, so real pace is somewhat faster than the table
 
 Monday 00:00 UTC a new **Run** begins on a 3-act map. Your real events move you along it automatically. Each act has an XP **target**; clearing it opens the **Shop** (6.5) and advances you to the next act.
 
-| Act | Window | Target | Clear it → |
+| Act | Current | Target (share of the base) | Clear it → |
 |---|---|---|---|
-| Act I — **Scout** | Mon–Tue | 60% of your 8-week median weekly XP | Gold 20 + Shop visit |
-| Act II — **Raid** | Wed–Thu | 100% | Gold 40 + Shop visit + 1 free Pledge pack |
-| Act III — **Boss** | Fri–Sun | 150%, with a Boss modifier | Gold 100 + Shop visit + **Renown +1** + Legendary offer every 4th Renown point |
+| Act I — **Scout** | From Monday | 40% | Gold 20 + Shop visit |
+| Act II — **Raid** | Once Scout clears | 65% | Gold 40 + Shop visit + 1 free Pledge pack |
+| Act III — **Boss** | Once Raid clears | 90%, with a Boss modifier | Gold 100 + Shop visit + **Renown +1** + Legendary offer every 4th Renown point |
 
-New players use a flat 2,000 XP target until they have 3 weeks of history. Targets never exceed 2× the previous week's actual, so a vacation week doesn't wreck you. Missing a target costs nothing; you just don't get that act's gold and shop visit, and the run ends there.
+**Targets follow work, not past XP.** An event's *work* is `round(Points × Power)`, its XP before Zone. The week adds up work beside XP, and the profile keeps the work of the last 8 closed weeks (a skipped week counts 0). At run start the base is `median work × Zone(level)`, using the player's level and Zone exponent at that moment. With no history, or a median of 0, the base is a flat 2,000 XP; with fewer than 3 closed weeks it is at least 2,000. Targets are rounded and never exceed 2× the previous week's work × the same Zone (a previous week of 0 sets no ceiling), so a vacation week doesn't wreck you. Week 1 targets are therefore 800, 1,300 and 1,800 XP. Progress and targets are shown in XP. Missing a target costs nothing; you just don't get that act's gold and shop visit, and the run ends there.
 
 **Renown** is your lifetime count of Moguls beaten, one point per Boss clear. It is the number people compare on the badge. Every 8 Renown unlocks a new biome (Town → Sewers of Legacy → Flaky Marsh → Dependency Mines → Release Peaks → The Rebase Abyss).
 
@@ -226,6 +222,8 @@ Act III's boss is one of six **Moguls**, parody archetypes of tech executives. T
 | **The Hoodie** | Grey tee, hoodie, VR goggles pushed up on forehead | *Move fast.* PRs merged within 48 hours of their first review score ×2; everything else ×0.75 and goes to the Metaverse | Move fast; nobody is in the metaverse |
 | **The Founder** | Grey crewneck, serene smile, cradling a glowing orb | *Non-profit to for-profit.* Points ×0.5 but gold ×4 all week. On Wednesday the Board "removes" one random Charm; it returns on Friday with +0.25 Power (a Charm gains at most +1.0 over its base this way; its slot stays reserved, and a copy bought while it is away merges into it on return, up to two copies, the surplus sold) | The orb is "AGI". The Charm comes back stronger |
 | **The Two-Pizza Boss** | Bald, open-collar shirt, stack of pizza boxes, laughing | *Two-pizza teams.* Merges with ≥2 distinct human reviewers score ×2.5; solo merges ×0.25; party bonus points ×3 | Teams small enough to feed with two pizzas; also, day one |
+
+**When a modifier applies.** The Leather Jacket and The Founder apply all week from Monday. The other four are on for the whole Boss fight: every event scored after the Raid act clears, until the week ends (also after the Boss is beaten), whatever the weekday. The event that clears the Raid is itself not affected. A new character's first Mogul is never The Founder; he can come from week 2.
 
 Modifiers are revealed Monday so you can plan Pledges around them. No modifier ever penalises closing a PR unmerged or rewards the hour of day (see game-design.md §8.3). The former dungeon bosses (Release Dragon, Silent Monolith) are now **elites** that can appear in Act II.
 
@@ -243,12 +241,12 @@ Persistent passives; you hold up to 5 (a 6th slot comes from the Charm Belt vouc
 | Small Hands | Uncommon | Merges under 150 LoC gain +0.75 Power |
 | Second Pair of Eyes | Uncommon | Party bonus points 30 → 60 |
 | Familiar Path | Uncommon | +0.5 Power on any PR to a repo you've merged ≥10 times in |
-| Hot Potato | Rare | Approving a PR under 200 lines within 2 hours of its open: +1.5 Power |
+| Hot Potato | Rare | Approving a PR under 200 lines within 2 hours of its open, with ≥1 inline comment from you: +1.5 Power |
 | Grey Beard | Rare | +1.0 Power on any PR to a repo you've merged ≥50 times in |
 | Long Lens | Rare | +1.0 Power on an approval or a request for changes on a PR of ≥500 lines, after ≥3 inline comments from you |
 | Jester's Rebase | Legendary | Riposte points ×4; CHANGES_REQUESTED reviews you give also grant Riposte |
 | Loaded Dice | Legendary | Once per week, one event's Power is replaced by 10 |
-| Oracle | Legendary | The Boss modifier is revealed a week early and you may ban one |
+| Oracle | Legendary | Next week's Boss is revealed a week early |
 
 ### 6.4 Pledges (Slay the Spire cards)
 
@@ -260,14 +258,14 @@ Your deck starts with 5 basic Pledges. Each Monday you draw 5 and may **play up 
 | Defend | Submit 5 scoring reviews | +1 Power on all reviews for the rest of the week |
 | Big Game Hunter | Review a PR ≥ 800 LoC | That review ×3 |
 | Mentor | Approve 2 PRs from authors known to have fewer merges than you | +0.5 Power until Sunday |
-| Tidy | Merge 3 PRs each under 150 lines that score in full (default branch, not a solo kill) | +200 points on the 3rd |
+| Tidy | Merge 3 PRs each under 150 lines into the default branch; self-merged ones count | +200 points on the 3rd (halved if that merge is a solo kill) |
 | Pair Up (Strike+) | Merge 3 PRs each with party bonus | +600 points |
 | Fine Comb | Submit 3 scoring reviews, each after ≥3 inline comments from you on that PR | +0.5 Power on all reviews for the rest of the week |
 | Well Reviewed | Merge 2 PRs that each drew ≥3 inline comments from a reviewer | +250 points on the 2nd |
 
 Cards upgrade (Strike → Strike+) when chosen as a Boss reward; Pledge packs offer the base cards only, never an upgraded one. Deck cap 20; remove cards at the Town shrine for gold.
 
-A flat point bonus is halved like the merge that completes it (off the default branch, solo kill), so it can never pay more than the merge itself scores. A PR whose size the app never saw (a review payload carries no size) satisfies no "under N lines" rule (Small Hands, Hot Potato, Tidy, Fast Hands, the Turtleneck), and an author whose merge count is unknown satisfies no "fewer merges than you" rule (Whetstone, Mentor).
+A flat point bonus is halved like the merge that completes it (off the default branch, solo kill), so it is never paid at a higher rate than the merge itself. A PR whose size the app never saw (a review payload carries no size) satisfies no "under N lines" rule (Small Hands, Hot Potato, Tidy, Fast Hands, the Turtleneck), and an author whose merge count is unknown satisfies no "fewer merges than you" rule (Whetstone, Mentor).
 
 Fine Comb and Well Reviewed (task 24) reward reviews that were read and PRs that were read, never volume or speed; like every Pledge and Charm they follow the incentive audit of game-design.md §8.3.
 
@@ -281,7 +279,7 @@ The **Shop** opens after each act clear and stays open until the next act clears
 |---|---|---|
 | **Charms** (2 slots) | 2 random Charms weighted by rarity (70/22/7/1%) | Common 40 · Uncommon 70 · Rare 120 · Legendary 250 |
 | **Packs** (2 slots) | Pledge pack (see 3, keep 1) · Charm pack (see 3, keep 1) · Mogul pack (3 cosmetics) | 60 · 100 · 50 |
-| **Voucher** (1 slot, one per act) | Permanent upgrades, each buyable once: Charm Belt (6th slot) · Cheaper Re-rolls · Scout's Eye (see next week's Mogul) · Deep Pockets (interest cap 20) · Shrine Pass (free Pledge removal) · Overclock (Zone exponent 1.6 → 1.65) | 150, rising 50 per voucher owned |
+| **Voucher** (1 slot, one per act) | Permanent upgrades, each buyable once: Charm Belt (6th slot) · Cheaper Re-rolls · Scout's Eye (see next week's Mogul) · Deep Pockets (interest cap 20) · Shrine Pass (free Pledge removal) · Overclock (Zone exponent 1.25 → 1.30) | 150, rising 50 per voucher owned |
 | **Re-roll** | New Charms and Packs | 20, +10 per re-roll this visit (resets each visit) |
 | **Shrine** | Remove a Pledge from the deck | 50 |
 | **Sell** | Any held Charm | Half its price |
@@ -293,7 +291,7 @@ Design notes:
 
 ### 6.6 Supplies and Expeditions (summary; full rules in game-design.md §6)
 
-Every scored event also drops **supplies** (Ore, Timber, Lore, Ink, Provisions, Flux), independent of Power, banked without cap. The player spends Provisions to send the character on an **expedition** to a region for 4/12/24/48 real hours; on return a seeded loot roll yields materials, gear, Charm packs, rarely pets and uniques. Regions unlock by Renown: Koko Woods (0), Crossroads of Wix (2), Orrl Falls (8), Silverhall (16), Koko Deep Woods (24), Mazu Deep (32), Quu Spire (48), The Garbage Collector (64). Expeditions never block scoring. They are the game's main timer; Forge jobs (6.7) are the optional second one.
+Every scored event also drops **supplies** (Ore, Timber, Lore, Ink, Provisions, Flux), independent of Power, banked without cap. The player spends Provisions to send the character on an **expedition** to a region for 4/12/24/48 real hours; on return a seeded loot roll yields materials, gear, Charm packs, rarely pets and uniques. Regions unlock by Renown: Koko Woods (0), Crossroads of Wix (2), Orrl Falls (5), Silverhall (9), Koko Deep Woods (14), Mazu Deep (20), Quu Spire (28), The Garbage Collector (38). Expeditions never block scoring. They are the game's main timer; Forge jobs (6.7) are the optional second one.
 
 ### 6.7 The Forge and gear (summary; full rules in game-design.md §7)
 
@@ -321,7 +319,7 @@ The monster you fight is chosen from the PR's shape. Purely cosmetic, but it mak
 | **Scope Creep** (elite) | PR open >14 days before merge | Vine monster growing out of a ticket |
 | **Release Dragon** (elite) | Act II, a merge that closes ≥5 linked PRs/issues | Purple dragon curled around a v1.0.0 tag |
 | **The Silent Monolith** (elite) | Act II, a PR merged with zero review of any kind | Black obelisk with a single unread notification dot |
-| **The Moguls** (bosses) | Act III, one per week | See 6.2: Rocket Man, Leather Jacket, Turtleneck, Hoodie, Founder, Two-Pizza Boss |
+| **The Moguls** (bosses) | A merge once the Boss act is reached; one Mogul per week | See 6.2: Rocket Man, Leather Jacket, Turtleneck, Hoodie, Founder, Two-Pizza Boss |
 
 Elites drop gold (25) and a free Charm pack on defeat.
 
@@ -371,7 +369,7 @@ Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings)
 1. Sign in with GitHub (one click, read-only scopes shown plainly).
 2. "Install Mergescape on repos you want counted" → GitHub install page → return.
 3. Town shows the character asleep under a tree with the line *"Merge something. I'll wake up."* The tab can be closed.
-4. First webhook → first Merge Goblin → level 1→2 ding, a Common Charm is granted free, the Combat Log row is expanded to teach the scoring.
+4. First webhook → first Merge Goblin → a jump of 40% or more toward level 2 (an approved merge can reach it), a Common Charm is granted free, the Combat Log row is expanded to teach the scoring.
 5. No email in v1. The GitHub badge in your README is the re-engagement loop.
 
 ### 8.4 Empty, error and edge states
@@ -412,9 +410,9 @@ Scheduled work (weekly run roll-over, auto-picks) runs as an EventBridge rule �
 
 | PK | SK | Item |
 |---|---|---|
-| `USER#<gh_id>` | `PROFILE` | login, created, level cache, skill xp, charms[], deck[], gold, renown, settings |
+| `USER#<gh_id>` | `PROFILE` | login, created, level cache, skill xp, charms[], deck[], gold, renown, work history (last 8 closed weeks), settings |
 | `USER#<gh_id>` | `EVT#<iso_ts>#<delivery_id>` | one scored event (the Combat Log row) |
-| `USER#<gh_id>` | `WEEK#<yyyy-ww>` | run state: act, xp this week, act targets, mogul, pledges, shop stock + re-roll count |
+| `USER#<gh_id>` | `WEEK#<yyyy-ww>` | run state: act, xp and work this week, act targets, mogul, pledges, shop stock + re-roll count |
 | `USER#<gh_id>` | `EXPEDITION#<iso_ts>` | region, duration, sent_at, returns_at, seed, collected(bool), loot[] once rolled |
 | `USER#<gh_id>` | `JOB#<station>` | current station job: recipe, started_at, done_at, collected(bool) |
 | `USER#<gh_id>` | `FEAT#<feat_id>` | unlocked_at, unlocking event key, pinned(bool) |

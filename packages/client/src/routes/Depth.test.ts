@@ -281,13 +281,13 @@ describe('the day-0 onboarding sequence (?fixture=day0)', () => {
     await renderApp({ variant: 'day0' });
     // The scripted first kill, with its roll.
     expect(screen.getByRole('heading', { name: /Last kill · Merge Goblin/ })).toBeTruthy();
-    expect(textOf(document.querySelector('.last-kill'))).toContain('XP = 639');
+    expect(textOf(document.querySelector('.last-kill'))).toContain('XP = 501');
     expect(textOf(document.querySelector('.last-kill'))).toContain(
       '+2 Ore, +1 Timber, +3 Provisions',
     );
     // The Forage is out.
     expect(textOf(panel('Expedition'))).toContain('Returns in 4 h');
-    // The Scout act has the flat 2,000 target.
+    // The Scout act's target comes from the flat 2,000 XP base.
     expect(textOf(panel('Satchel'))).toContain('Provisions 3');
     expect(screen.getByRole('heading', { name: named("This week's Run · Act I") })).toBeTruthy();
   });

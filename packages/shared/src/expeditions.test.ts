@@ -76,12 +76,12 @@ describe('regions (game-design.md 6.2)', () => {
     expect(REGIONS.map((region) => [region.id, region.renown])).toEqual([
       ['koko-woods', 0],
       ['crossroads-of-wix', 2],
-      ['orrl-falls', 8],
-      ['silverhall', 16],
-      ['koko-deep-woods', 24],
-      ['mazu-deep', 32],
-      ['quu-spire', 48],
-      ['garbage-collector', 64],
+      ['orrl-falls', 5],
+      ['silverhall', 9],
+      ['koko-deep-woods', 14],
+      ['mazu-deep', 20],
+      ['quu-spire', 28],
+      ['garbage-collector', 38],
     ]);
     expect(REGIONS.map((region) => region.name)).toEqual([
       'Koko Woods',
@@ -134,9 +134,10 @@ describe('regions (game-design.md 6.2)', () => {
     expect(regionUnlocked(player, 'koko-woods')).toBe(true);
     expect(regionUnlocked(player, 'crossroads-of-wix')).toBe(false);
     expect(regionUnlocked({ renown: 2 }, 'crossroads-of-wix')).toBe(true);
-    expect(regionUnlocked({ renown: 63 }, 'garbage-collector')).toBe(false);
-    expect(regionUnlocked({ renown: 64 }, 'garbage-collector')).toBe(true);
-    expect(regionList({ renown: 9 }).filter((entry) => entry.unlocked)).toHaveLength(3);
+    expect(regionUnlocked({ renown: 37 }, 'garbage-collector')).toBe(false);
+    expect(regionUnlocked({ renown: 38 }, 'garbage-collector')).toBe(true);
+    expect(regionList({ renown: 9 }).filter((entry) => entry.unlocked)).toHaveLength(4);
+    expect(regionList({ renown: 8 }).filter((entry) => entry.unlocked)).toHaveLength(3);
   });
 
   it('recognises region ids and durations', () => {
@@ -515,12 +516,12 @@ describe('sendExpedition', () => {
   });
 
   it('is locked below the Renown gate, before Provisions are looked at', () => {
-    const player = traveller({ renown: 7 });
+    const player = traveller({ renown: 4 });
     expect(sendExpedition(player, 'orrl-falls', 4, T0)).toEqual({
       ok: false,
       error: 'region_locked',
     });
-    expect(sendExpedition({ ...player, renown: 8 }, 'orrl-falls', 4, T0).ok).toBe(true);
+    expect(sendExpedition({ ...player, renown: 5 }, 'orrl-falls', 4, T0).ok).toBe(true);
     expect(sendExpedition(createPlayerState(1), 'garbage-collector', 4, T0)).toEqual({
       ok: false,
       error: 'region_locked',

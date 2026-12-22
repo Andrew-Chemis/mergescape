@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actWindow, DAY_MS, utcDay } from './calendar';
+import { DAY_MS, utcDay } from './calendar';
 import { addCharm, charmSlotsUsed, copiesOf, freeCharmSlots } from './charms';
 import {
   activeMogul,
@@ -26,6 +26,7 @@ import {
   facts,
   held,
   human,
+  inAct,
   makeRun,
   mergedEvent,
   mergedFacts,
@@ -39,6 +40,7 @@ import {
   settledPlayer,
 } from './test-builders';
 import { NAME_DENYLIST, productionSources, SOURCES } from './test-sources';
+import type { ActId } from './constants';
 import type {
   Charm,
   GameEvent,
@@ -54,15 +56,16 @@ const FRIDAY = Date.UTC(2026, 10, 13, 0, 0, 0);
 
 /**
  * A player under a Mogul whose daily first-event bonus is already claimed on the day of `now`, so only the
- * event scores. The default is the Boss window's Friday; pass NOW for the Monday tests.
+ * event scores. The defaults are the Boss act on a Friday; pass NOW and an act for the other cases.
  */
 function under(
   mogul: MogulId | null,
   overrides: Partial<PlayerState> = {},
   id = AUTHOR_ID,
   now: number = BOSS_NOW,
+  act: ActId | null = 'boss',
 ): PlayerState {
-  const base = settledPlayer(id, overrides);
+  const base = inAct(settledPlayer(id, overrides), act);
   return {
     ...base,
     counters: { ...base.counters, dailyFirstDay: utcDay(now) },
@@ -70,7 +73,7 @@ function under(
   };
 }
 
-const jacket = (): PlayerState => under('leather-jacket', {}, AUTHOR_ID, NOW);
+const jacket = (): PlayerState => under('leather-jacket', {}, AUTHOR_ID, NOW, 'scout');
 
 function stats(additions: number, deletions: number = 0): PullRequestFacts['stats'] {
   return { additions, deletions, changedFiles: 1, commits: 1 };
@@ -209,6 +212,30 @@ describe('selection without repeats (Requirement 7.2)', () => {
     expect(orders.size).toBeGreaterThan(2);
   });
 
+  it('never opens a new character with the Founder, and the cycle still holds all six', () => {
+    const firsts = new Set<MogulId>();
+    const founderAt = new Set<number>();
+    for (let seed = 0; seed < 2000; seed += 1) {
+      const draw = selectMogul([], seed);
+      const cycle = [draw.mogul, ...draw.bag];
+      expect(draw.mogul).not.toBe('founder');
+      expect([...cycle].sort()).toEqual([...MOGUL_IDS].sort());
+      firsts.add(draw.mogul);
+      founderAt.add(cycle.indexOf('founder'));
+    }
+    expect(firsts.size).toBe(5);
+    // He can still come in week 2.
+    expect(founderAt.has(1)).toBe(true);
+  });
+
+  it('keeps a stored bag as it is: a later cycle may open with the Founder', () => {
+    expect(selectMogul(['founder', 'hoodie'], 3).mogul).toBe('founder');
+    const refilled = new Set(
+      Array.from({ length: 200 }, (_, seed) => selectMogul(['hoodie'], seed).bag[0]),
+    );
+    expect(refilled.has('founder')).toBe(true);
+  });
+
   it('ignores unknown or duplicated ids in a stored bag', () => {
     const next = selectMogul(['hoodie', 'hoodie', 'ghost' as MogulId, 'founder'], 3);
     expect(next.mogul).toBe('hoodie');
@@ -235,36 +262,49 @@ describe('selection without repeats (Requirement 7.2)', () => {
 });
 
 describe('when a modifier applies (Requirement 7.4)', () => {
-  it('boss-window Moguls apply only Friday to Sunday; the week Moguls from Monday', () => {
+  const BOSS_SCOPE = ['rocket-man', 'turtleneck', 'hoodie', 'two-pizza-boss'] as const;
+
+  it('boss Moguls apply once the Raid has cleared, on any weekday; the week Moguls from Monday', () => {
     const event = mergedEvent();
-    expect(actWindow(BOSS_NOW)).toBe('boss');
-    for (const id of ['rocket-man', 'turtleneck', 'hoodie', 'two-pizza-boss'] as const) {
-      expect(activeMogul(under(id), event, NOW)).toBeNull();
-      expect(activeMogul(under(id), event, RAID_NOW)).toBeNull();
-      expect(activeMogul(under(id), event, BOSS_NOW)).toBe(id);
+    for (const id of BOSS_SCOPE) {
+      for (const now of [NOW, RAID_NOW, BOSS_NOW]) {
+        // Not before: a Friday with the Raid still standing is not the Boss fight.
+        expect(activeMogul(under(id, {}, AUTHOR_ID, now, 'scout'), event)).toBeNull();
+        expect(activeMogul(under(id, {}, AUTHOR_ID, now, 'raid'), event)).toBeNull();
+        // From then to the end of the week, on a Monday too, and still once the Boss is beaten.
+        expect(activeMogul(under(id, {}, AUTHOR_ID, now, 'boss'), event)).toBe(id);
+        expect(activeMogul(under(id, {}, AUTHOR_ID, now, null), event)).toBe(id);
+      }
     }
     for (const id of ['leather-jacket', 'founder'] as const) {
-      expect(activeMogul(under(id), event, NOW)).toBe(id);
-      expect(activeMogul(under(id), event, BOSS_NOW)).toBe(id);
+      for (const act of ['scout', 'raid', 'boss', null] as const) {
+        expect(activeMogul(under(id, {}, AUTHOR_ID, NOW, act), event)).toBe(id);
+      }
     }
   });
 
   it('there is no modifier without a Mogul, and never on the weekly streak', () => {
-    expect(activeMogul(under(null), mergedEvent(), BOSS_NOW)).toBeNull();
+    expect(activeMogul(under(null), mergedEvent())).toBeNull();
     const streak: GameEvent = { kind: 'weekly_streak', actor: human(AUTHOR_ID), qualified: true };
-    expect(activeMogul(under('founder'), streak, NOW)).toBeNull();
+    expect(activeMogul(under('founder'), streak)).toBeNull();
     const result = score(streak, under('founder'), prStateFor(facts()), NOW);
     expect(result.points).toBe(50);
     expect(result.goldMultiplier).toBe(1);
   });
 
-  it('a boss-window Mogul changes nothing on Monday', () => {
-    const pr = mergedFacts({ stats: stats(50) });
-    const plain = mergeScore(settledPlayer(AUTHOR_ID), pr, [approval], NOW);
-    for (const id of ['rocket-man', 'turtleneck', 'hoodie', 'two-pizza-boss'] as const) {
-      const result = mergeScore(under(id, {}, AUTHOR_ID, NOW), pr, [approval], NOW);
-      expect(result.points).toBe(plain.points);
-      expect(result.power).toBe(plain.power);
+  it('a boss Mogul changes nothing before the Raid clears, on Monday or on Friday', () => {
+    const pr = mergedFacts({ stats: stats(30, 100) });
+    for (const now of [NOW, BOSS_NOW]) {
+      for (const act of ['scout', 'raid'] as const) {
+        const plain = mergeScore(under(null, {}, AUTHOR_ID, now, act), pr, [approval], now);
+        for (const id of BOSS_SCOPE) {
+          const result = mergeScore(under(id, {}, AUTHOR_ID, now, act), pr, [approval], now);
+          expect(result.points).toBe(plain.points);
+          expect(result.power).toBe(plain.power);
+          expect(result.breakdown).toEqual(plain.breakdown);
+          expect(result.monster).toBe(plain.monster);
+        }
+      }
     }
   });
 });
@@ -372,8 +412,8 @@ describe('The Leather Jacket: +0.1 Power per successive reviewed merge this week
     });
   });
 
-  it('applies from Monday, not only in the Boss window', () => {
-    expect(actWindow(NOW)).toBe('scout');
+  it('applies from Monday, not only in the Boss fight', () => {
+    expect(jacket().week.act).toBe('scout');
     const chained = { ...jacket(), moguls: { ...jacket().moguls, chain: 3 } };
     expect(reviewedMerge(chained, NOW).result.power).toBeCloseTo(1.3, 9);
   });
@@ -567,7 +607,7 @@ describe('The Hoodie: x2 within 48 h of the first review, x0.75 otherwise', () =
 });
 
 describe('The Founder: points x0.5, gold x4, and the Board takes a Charm on Wednesday', () => {
-  const founder = under('founder', {}, AUTHOR_ID, NOW);
+  const founder = under('founder', {}, AUTHOR_ID, NOW, 'scout');
 
   it('halves every event point term from Monday, not the daily bonus', () => {
     const merge = mergeScore(founder, mergedFacts({ stats: stats(40) }), [approval], NOW);
@@ -576,7 +616,7 @@ describe('The Founder: points x0.5, gold x4, and the Board takes a Charm on Wedn
     );
     const review = score(
       reviewEvent('APPROVED'),
-      under('founder', {}, REVIEWER_ID, NOW),
+      under('founder', {}, REVIEWER_ID, NOW, 'scout'),
       prStateFor(facts()),
       NOW,
     );

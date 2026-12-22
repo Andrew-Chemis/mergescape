@@ -34,7 +34,8 @@ async function openShop(gold = 500): Promise<Game> {
   await g.signIn(REVIEWER_ID);
   await playLife(g, 17);
   await playLife(g, 31);
-  await setProfile(g, { gold });
+  // Without the onboarding Charm: these tests are about what the shop sells.
+  await setProfile(g, { gold, charms: [] });
   return g;
 }
 
@@ -477,6 +478,7 @@ describe('week locks', () => {
       act: 'raid',
       clearedActs: ['scout'],
       weeklyXp: 0,
+      weeklyWork: 0,
       targets: { scout: 1, raid: 2, boss: 3 },
       mogul: 'two-pizza-boss',
       hand: [],

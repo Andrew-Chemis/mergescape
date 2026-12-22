@@ -53,14 +53,14 @@ describe('Expedition, a trip that has returned (fixture)', () => {
       false,
       false,
       false,
-      true,
+      false,
       true,
       true,
       true,
     ]);
-    expect(within(group).getByText('Open · Renown 8')).toBeTruthy();
-    expect(within(group).getByText('Locked · needs Renown 24, you have 17')).toBeTruthy();
-    expect(within(group).getByText('Locked · needs Renown 64, you have 17')).toBeTruthy();
+    expect(within(group).getByText('Open · Renown 9')).toBeTruthy();
+    expect(within(group).getByText('Locked · needs Renown 20, you have 17')).toBeTruthy();
+    expect(within(group).getByText('Locked · needs Renown 38, you have 17')).toBeTruthy();
     expect(within(group).getByText('Starter forest, friendly')).toBeTruthy();
   });
 

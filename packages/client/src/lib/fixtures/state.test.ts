@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ACT_TARGET_FRACTION,
   levelFor,
   progressWithinLevel,
   SKILLS,
   VOCATION_THRESHOLDS,
   ZONE_EXPONENT,
+  zoneFor,
 } from '@mergescape/shared';
 import type { SkillXp } from '@mergescape/shared';
 import { breakdownRows } from '../breakdown';
@@ -146,8 +148,18 @@ describe('fixture profile', () => {
     expect(me.week?.weeklyXp).toBe(FIXTURE_WEEKLY_XP);
     expect(me.week?.weeklyXp).toBeGreaterThan(me.week?.targets.scout ?? Infinity);
     expect(me.week?.weeklyXp).toBeLessThan(me.week?.targets.raid ?? 0);
-    expect(me.week?.targets.boss).toBe(Math.round((me.week?.targets.raid ?? 0) * 1.5));
-    expect(me.week?.targets.scout).toBe(Math.round((me.week?.targets.raid ?? 0) * 0.6));
+    const base = 6_800 * zoneFor(41, ZONE_EXPONENT);
+    expect(me.week?.targets).toEqual({
+      scout: Math.round(base * ACT_TARGET_FRACTION.scout),
+      raid: Math.round(base * ACT_TARGET_FRACTION.raid),
+      boss: Math.round(base * ACT_TARGET_FRACTION.boss),
+    });
+    // The weekly total is the XP of this week's rows; the streak's XP does not count towards a week.
+    const thisWeek = entries.slice(
+      0,
+      entries.findIndex((entry) => entry.kind === 'weekly_streak'),
+    );
+    expect(sum(thisWeek.map((entry) => entry.xp))).toBe(FIXTURE_WEEKLY_XP);
     expect(me.week?.played).toHaveLength(3);
     expect(me.week?.hand).toHaveLength(5);
   });

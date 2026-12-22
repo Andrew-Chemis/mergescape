@@ -29,7 +29,7 @@ export const POINTS = {
   riposte: 15,
   /** First scored event of a UTC day. */
   dailyFirst: 20,
-  /** Weekly streak: this many points times consecutive weeks. */
+  /** Weekly streak: this many points times active weeks; a missed week pauses the count and never resets it. */
   streakPerWeek: 50,
 } as const;
 
@@ -53,7 +53,7 @@ export const CAPS = {
   commentReviewsPerPrPerReviewer: 1,
   /** Inline comments per PR per reviewer. */
   inlineCommentsPerPrPerReviewer: 10,
-  /** Weekly streak multiplier stops growing after this many consecutive weeks. */
+  /** Weekly streak multiplier stops growing after this many active weeks. */
   streakWeeks: 10,
 } as const;
 
@@ -86,10 +86,10 @@ export const POWER_BUDGET = {
 } as const;
 
 /** Zone = (level + 1) ^ exponent. */
-export const ZONE_EXPONENT = 1.6;
+export const ZONE_EXPONENT = 1.25;
 
 /** Zone exponent once the Overclock voucher is owned. */
-export const OVERCLOCK_ZONE_EXPONENT = 1.65;
+export const OVERCLOCK_ZONE_EXPONENT = 1.3;
 
 // ---------------------------------------------------------------------------------------------
 // Supplies (game-design.md 6.1)
@@ -196,10 +196,14 @@ export const CHARM_RULES = {
   smallHandsMaxLoc: 150,
   /** Second Pair of Eyes: extra party-bonus points per copy (30 becomes 60). */
   secondPairExtraPartyPoints: 30,
-  /** Hot Potato: Power on an approval of a PR under this many lines within this many hours of its open. */
+  /**
+   * Hot Potato: Power on an approval of a PR under this many lines within this many hours of its open, when
+   * you left at least this many inline comments on it (so speed alone is never paid).
+   */
   hotPotatoPower: 1.5,
   hotPotatoMaxLoc: 200,
   hotPotatoWindowHours: 2,
+  hotPotatoInlineComments: 1,
   /** Grey Beard: Power on any event in a repository where the player has this many merges. */
   greyBeardPower: 1.0,
   greyBeardMerges: 50,
@@ -315,25 +319,21 @@ export const MOGUL_RULES = {
 export const ACT_IDS = ['scout', 'raid', 'boss'] as const;
 export type ActId = (typeof ACT_IDS)[number];
 
-/** Act XP targets as a fraction of the player's 8-week median weekly XP. */
+/**
+ * Act XP targets as a fraction of the base: the player's 8-week median weekly work (XP before Zone) times
+ * the Zone at the start of the run.
+ */
 export const ACT_TARGET_FRACTION: Readonly<Record<ActId, number>> = {
-  scout: 0.6,
-  raid: 1.0,
-  boss: 1.5,
+  scout: 0.4,
+  raid: 0.65,
+  boss: 0.9,
 };
 
-/** UTC weekdays (0 = Sunday) of each act's calendar window: Mon-Tue, Wed-Thu, Fri-Sun. */
-export const ACT_WINDOW_UTC_DAYS: Readonly<Record<ActId, readonly number[]>> = {
-  scout: [1, 2],
-  raid: [3, 4],
-  boss: [5, 6, 0],
-};
-
-/** Weekly XP target used until the player has `MIN_HISTORY_WEEKS` of history. */
+/** The base of the targets with no work history, and its floor until there are `MIN_HISTORY_WEEKS`. */
 export const FLAT_TARGET_XP = 2000;
 export const MIN_HISTORY_WEEKS = 3;
 export const MEDIAN_WEEKS = 8;
-/** A target never exceeds this multiple of the previous week's actual XP. */
+/** A target never exceeds this multiple of the previous week's actual work, priced at the current Zone. */
 export const TARGET_MAX_PREVIOUS_MULTIPLE = 2;
 
 /** Renown needed per biome change, and the biome order. */
@@ -352,6 +352,16 @@ export const LEGENDARY_OFFER_EVERY_RENOWN = 4;
 
 /** Clearing this act also grants one free Pledge pack (design.md 6.1). */
 export const FREE_PLEDGE_PACK_ACT: ActId = 'raid';
+
+// ---------------------------------------------------------------------------------------------
+// Onboarding (game-design.md sections 2 and 10; design.md 8.3)
+// ---------------------------------------------------------------------------------------------
+
+/** What a new character's first scored event brings: a free Charm and the one auto-sent expedition. */
+export const ONBOARDING = {
+  charmRarity: 'common',
+  expedition: { region: 'koko-woods', choice: 'forage' },
+} as const;
 
 // ---------------------------------------------------------------------------------------------
 // Gold and shop (design.md 6.5; requirements.md 8)
@@ -449,10 +459,10 @@ export const GEAR_TIER_RULES: Readonly<
 > = {
   leather: { power: 0.05, unlockLevel: 1, unlockRenown: null },
   iron: { power: 0.1, unlockLevel: 10, unlockRenown: null },
-  silver: { power: 0.15, unlockLevel: 30, unlockRenown: 16 },
+  silver: { power: 0.15, unlockLevel: 30, unlockRenown: 9 },
   mithril: { power: 0.2, unlockLevel: 50, unlockRenown: null },
   rune: { power: 0.3, unlockLevel: 70, unlockRenown: null },
-  dragon: { power: 0.4, unlockLevel: 90, unlockRenown: 64 },
+  dragon: { power: 0.4, unlockLevel: 90, unlockRenown: 38 },
 };
 
 /** A full set (all five slots the same tier) adds this much Power on top of the pieces. */
@@ -590,7 +600,7 @@ export const REGION_RULES: Readonly<Record<RegionId, RegionRules>> = {
     coin: true,
   },
   'orrl-falls': {
-    renown: 8,
+    renown: 5,
     weights: { material: 620, gear: 320, charm_pack: 40, pet: 15, unique: 5 },
     gearSlot: 'weapon',
     gearTier: 'iron',
@@ -605,7 +615,7 @@ export const REGION_RULES: Readonly<Record<RegionId, RegionRules>> = {
     coin: false,
   },
   silverhall: {
-    renown: 16,
+    renown: 9,
     weights: { material: 600, gear: 320, charm_pack: 55, pet: 20, unique: 5 },
     gearSlot: 'body',
     gearTier: 'silver',
@@ -620,7 +630,7 @@ export const REGION_RULES: Readonly<Record<RegionId, RegionRules>> = {
     coin: false,
   },
   'koko-deep-woods': {
-    renown: 24,
+    renown: 14,
     weights: { material: 600, gear: 300, charm_pack: 70, pet: 25, unique: 5 },
     gearSlot: 'cape',
     gearTier: 'silver',
@@ -635,7 +645,7 @@ export const REGION_RULES: Readonly<Record<RegionId, RegionRules>> = {
     coin: false,
   },
   'mazu-deep': {
-    renown: 32,
+    renown: 20,
     weights: { material: 580, gear: 330, charm_pack: 60, pet: 25, unique: 5 },
     gearSlot: 'trinket',
     gearTier: 'mithril',
@@ -651,7 +661,7 @@ export const REGION_RULES: Readonly<Record<RegionId, RegionRules>> = {
     coin: false,
   },
   'quu-spire': {
-    renown: 48,
+    renown: 28,
     weights: { material: 510, gear: 340, charm_pack: 70, pet: 50, unique: 30 },
     gearSlot: 'weapon',
     gearTier: 'rune',
@@ -667,7 +677,7 @@ export const REGION_RULES: Readonly<Record<RegionId, RegionRules>> = {
     coin: false,
   },
   'garbage-collector': {
-    renown: 64,
+    renown: 38,
     weights: { material: 510, gear: 340, charm_pack: 60, pet: 50, unique: 40 },
     gearSlot: 'any',
     gearTier: 'dragon',

@@ -203,25 +203,25 @@ describe('Town', () => {
     const items = within(run).getAllByRole('listitem');
     expect(items).toHaveLength(3);
     expect(items[0]?.textContent).toContain('I · Scout');
-    expect(items[0]?.textContent).toContain('1,422,000 XP');
+    expect(items[0]?.textContent).toContain('290,824 XP');
     expect(items[0]?.textContent).toContain('Cleared');
     expect(items[1]?.textContent).toContain('II · Raid');
-    expect(items[1]?.textContent).toContain('2,370,000 XP');
+    expect(items[1]?.textContent).toContain('472,589 XP');
     expect(items[1]?.getAttribute('aria-current')).toBe('step');
     expect(items[2]?.textContent).toContain('III · Boss');
-    expect(items[2]?.textContent).toContain('3,555,000 XP');
+    expect(items[2]?.textContent).toContain('654,354 XP');
     expect(items[2]?.textContent).toContain('The Rocket Man');
 
     const progress = within(run).getByRole('progressbar', { name: 'Run progress' });
-    expect(progress.getAttribute('aria-valuetext')).toBe('1,606,611 / 2,370,000 · Raid');
+    expect(progress.getAttribute('aria-valuetext')).toBe('390,175 / 472,589 · Raid');
   });
 
   it('shows the level, exact XP numbers and the distance to the next level', async () => {
     await renderApp();
     const level = screen.getByRole('region', { name: /Level 41/ });
-    expect(within(level).getByText('21,151,701 / 21,376,515')).toBeTruthy();
+    expect(within(level).getByText('21,321,701 / 21,376,515')).toBeTruthy();
     const bar = within(level).getByRole('progressbar', { name: 'Experience to level 42' });
-    expect(bar.getAttribute('aria-valuetext')).toBe('Lv 42 in 224,814');
+    expect(bar.getAttribute('aria-valuetext')).toBe('Lv 42 in 54,814');
     expect(Number(bar.getAttribute('aria-valuenow'))).toBeGreaterThan(89);
     expect(level.textContent).toContain('Gold 2,340');
     expect(level.textContent).toContain('Total level');
@@ -247,9 +247,9 @@ describe('Town', () => {
       'Small Hands +0.5',
       'Hot Potato +1',
       'Power × 2.75',
-      'Zone (level 41) × 395.55',
-      'XP = 261,061',
-      'Smithing XP +261,061',
+      'Zone (level 41) × 106.92',
+      'XP = 70,567',
+      'Smithing XP +70,567',
     ]);
     expect(within(kill).getByText('+3 Ore, +1 Timber, +2 Provisions')).toBeTruthy();
     expect(within(kill).getByText('2 min ago')).toBeTruthy();
@@ -315,14 +315,14 @@ describe('Town empty states (Requirement 10.6)', () => {
     expect(kill.textContent).toContain('Nothing yet.');
   });
 
-  it('still draws the act targets, from the flat 2,000 XP, with no run yet', async () => {
+  it('still draws the act targets, from the flat 2,000 XP base, with no run yet', async () => {
     await renderApp({ variant: 'noevents' });
     const run = screen.getByRole('region', { name: /This week's Run/ });
     const items = within(run).getAllByRole('listitem');
     expect(items.map((li) => li.textContent?.match(/[\d,]+ XP/)?.[0])).toEqual([
-      '1,200 XP',
-      '2,000 XP',
-      '3,000 XP',
+      '800 XP',
+      '1,300 XP',
+      '1,800 XP',
     ]);
     expect(run.textContent).toContain('No run yet');
   });
@@ -337,8 +337,8 @@ describe('Combat Log', () => {
     const first = rows[0] as HTMLElement;
     expect(first.textContent).toContain('Merged octo/api #412 (+318 / −97)');
     expect(first.textContent).toContain('Merge Goblin · 2 min ago');
-    expect(first.textContent).toContain('240 × 2.75 × 395.55');
-    expect(first.textContent).toContain('+261,061');
+    expect(first.textContent).toContain('240 × 2.75 × 106.92');
+    expect(first.textContent).toContain('+70,567');
     expect(first.textContent).toContain('Smithing');
     expect(first.querySelector('svg')).not.toBeNull();
   });
@@ -375,9 +375,9 @@ describe('Combat Log', () => {
       'Small Hands +0.5',
       'Hot Potato +1',
       'Power × 2.75',
-      'Zone (level 41) × 395.55',
-      'XP = 261,061',
-      'Smithing XP +261,061',
+      'Zone (level 41) × 106.92',
+      'XP = 70,567',
+      'Smithing XP +70,567',
     ]);
     // The lines are grouped Points, Power, Zone, XP, and the groups appear in that order.
     const groups = [...list.querySelectorAll('li')].map((li) => Number(li.dataset['group']));
@@ -430,9 +430,9 @@ describe('Character', () => {
     await renderApp({ hash: '#/character' });
     expect(h1().textContent).toBe('Character');
     expect(screen.getByText('octo-dev')).toBeTruthy();
-    expect(screen.getByText('Level 41 · 21,151,701 / 21,376,515 XP')).toBeTruthy();
+    expect(screen.getByText('Level 41 · 21,321,701 / 21,376,515 XP')).toBeTruthy();
     const bar = screen.getByRole('progressbar', { name: 'Experience into level 41' });
-    expect(bar.getAttribute('aria-valuetext')).toBe('1,916,449 / 2,141,263 into level 41');
+    expect(bar.getAttribute('aria-valuetext')).toBe('2,086,449 / 2,141,263 into level 41');
 
     const skills = screen.getByRole('region', { name: 'Skills' });
     const rows = within(skills).getAllByRole('listitem');
@@ -443,7 +443,7 @@ describe('Character', () => {
       expect(text).toContain(`Level ${levelFor(FINAL_SKILL_XP[skill])}`);
       expect(text).toContain(`${FINAL_SKILL_XP[skill].toLocaleString('en-US')} XP`);
     });
-    expect(FINAL_XP).toBe(21151701);
+    expect(FINAL_XP).toBe(21321701);
   });
 
   it('shows five Charm slots: three held, two empty', async () => {

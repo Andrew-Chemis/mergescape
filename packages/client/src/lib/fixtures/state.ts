@@ -121,14 +121,17 @@ export function fixtureLogEntries(now: number, variant: FixtureVariant = 'active
 /** When the day-0 first kill happened, in minutes before the fixture's "now" (the Forage went out with it). */
 export const DAY0_KILL_MINUTES_AGO = DAY0_SENT_MINUTES_AGO;
 
-/** The Scout target a brand-new player gets: a flat 2,000 XP (game-design.md section 10). */
-const DAY0_TARGETS = { scout: 2_000, raid: 3_300, boss: 5_000 } as const;
+/** A brand-new player's targets: 40%, 65% and 90% of a flat 2,000 XP base (game-design.md section 10). */
+const DAY0_TARGETS = { scout: 800, raid: 1_300, boss: 1_800 } as const;
 
-/** XP earned so far in the fixture run: the sum of the log rows from the weekly streak up. */
-export const FIXTURE_WEEKLY_XP = 1_606_611;
+/** XP earned so far in the fixture run: the sum of the log rows newer than the weekly streak. */
+export const FIXTURE_WEEKLY_XP = 390_175;
 
-/** Run targets for a player whose 8-week median is 2,370,000 XP (60% / 100% / 150%). */
-const TARGETS = { scout: 1_422_000, raid: 2_370_000, boss: 3_555_000 } as const;
+/**
+ * Run targets for a player whose 8-week median work is 6,800, priced at Zone 42^1.25 (level 41):
+ * 40%, 65% and 90% of 727,060 XP.
+ */
+const TARGETS = { scout: 290_824, raid: 472_589, boss: 654_354 } as const;
 
 /** A Pledge card by id, from the shared catalogue. */
 export function fixturePledge(id: string): Pledge {
@@ -307,7 +310,7 @@ function baseMe(
 ): MeResponse {
   const depth = fixtureDepth(now, variant);
   if (variant === 'day0') {
-    // The first kill: 639 XP, 21 gold, the free Common Charm and one Merge Goblin on the board.
+    // The first kill: 501 XP, 21 gold, the free Common Charm and one Merge Goblin on the board.
     return {
       githubId: FIXTURE_GITHUB_ID,
       login: FIXTURE_LOGIN,

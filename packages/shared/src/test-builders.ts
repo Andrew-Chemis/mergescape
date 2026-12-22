@@ -1,6 +1,7 @@
 /** Builders shared by the unit tests. Not part of the package API and not exported from index.ts. */
 import { charmDefinition, makeCharm } from './charms';
 import type { CharmId } from './charms';
+import type { ActId } from './constants';
 import { D2_XP } from './d2table';
 import { createPlayerState, createPRState } from './state';
 import { utcDay } from './calendar';
@@ -21,11 +22,11 @@ import type {
   VerifiedKillEvent,
 } from './types';
 
-/** Monday 2026-11-09 12:00 UTC: inside the Scout window. */
+/** Monday 2026-11-09 12:00 UTC. */
 export const NOW = Date.UTC(2026, 10, 9, 12, 0, 0);
-/** Wednesday 2026-11-11 12:00 UTC: Raid window. */
+/** Wednesday 2026-11-11 12:00 UTC. */
 export const RAID_NOW = Date.UTC(2026, 10, 11, 12, 0, 0);
-/** Friday 2026-11-13 12:00 UTC: Boss window. */
+/** Friday 2026-11-13 12:00 UTC. */
 export const BOSS_NOW = Date.UTC(2026, 10, 13, 12, 0, 0);
 
 export const AUTHOR_ID = 1;
@@ -129,6 +130,11 @@ export function settledPlayer(
   };
 }
 
+/** The player with the run in `act` (null: the Boss is beaten), as `playerWithRun` would set it. */
+export function inAct(player: PlayerState, act: ActId | null): PlayerState {
+  return { ...player, week: { ...player.week, act } };
+}
+
 /** A settled player standing exactly at `level`. */
 export function playerAtLevel(
   level: number,
@@ -160,6 +166,7 @@ export function makeRun(overrides: Partial<RunState> = {}): RunState {
     act: 'scout',
     clearedActs: [],
     weeklyXp: 0,
+    weeklyWork: 0,
     targets: { scout: 1200, raid: 2000, boss: 3000 },
     mogul: 'turtleneck',
     hand: [],

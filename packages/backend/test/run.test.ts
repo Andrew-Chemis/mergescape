@@ -4,7 +4,7 @@
  * clock. The ingest and api Lambdas each run under their own IAM role (the fake refuses what the role
  * lacks), so this also proves the new code uses only the operations Requirement 12.2 grants.
  */
-import { interestOn, levelFor, startRun, zoneFor } from '@mergescape/shared';
+import { D2_XP, interestOn, levelFor, startRun, zoneFor } from '@mergescape/shared';
 import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it } from 'vitest';
 import type { LogResponse, MeResponse, MutationResponse, WeekSummary } from '../src/api-types';
@@ -62,7 +62,7 @@ describe('a week of events', () => {
       act: 'scout',
       clearedActs: [],
       weeklyXp: 0,
-      targets: { scout: 1200, raid: 2000, boss: 3000 },
+      targets: { scout: 800, raid: 1300, boss: 1800 },
       mogul: 'two-pizza-boss',
       nextMogul: null,
       pledgeWindowOpen: true,
@@ -82,19 +82,21 @@ describe('a week of events', () => {
       (await g.post('/pledges/play', { requestId: 'play-strike-0001', pledgeId: 'strike' })).status,
     ).toBe(200);
 
-    // The first PR: 90 XP to open it (a daily-first bonus included) and 703 to merge it.
+    // The first PR: 71 XP to open it (a daily-first bonus included) and 551 to merge it.
     let result = await step(g, 'pull_request.opened', 17);
-    expect(result.row).toMatchObject({ kind: 'pr_opened', points: 30, xp: 90 });
+    expect(result.row).toMatchObject({ kind: 'pr_opened', points: 30, xp: 71 });
     await step(g, 'pull_request_review.approved', 17);
     await step(g, 'pull_request_review_comment.created', 17);
     result = await step(g, 'pull_request.closed.merged', 17);
-    expect(result.row).toMatchObject({ kind: 'pr_merged', points: 232, xp: 703 });
-    expect(result.after).toMatchObject({ xp: 793, gold: 26 });
-    expect((await week(g)).weeklyXp).toBe(793);
+    expect(result.row).toMatchObject({ kind: 'pr_merged', points: 232, xp: 551 });
+    expect(result.after).toMatchObject({ xp: 622, gold: 26 });
+    expect((await week(g)).weeklyXp).toBe(622);
+    // The work, XP before Zone: 30 + 232 points at Power 1.
+    expect((await g.db.getWeekItem(AUTHOR_ID, '2026-46'))?.run.weeklyWork).toBe(262);
     expect((await week(g)).act).toBe('scout');
     expect((await week(g)).shop).toBeNull();
 
-    // The second PR crosses the Scout target of 1,200 on its merge: Act I clears.
+    // The second PR crosses the Scout target of 800 on its merge: Act I clears.
     result = await step(g, 'pull_request.opened', 31);
     expect(result.after.week?.act).toBe('scout');
     await step(g, 'pull_request_review.approved', 31);
@@ -107,7 +109,7 @@ describe('a week of events', () => {
     expect(result.after.gold).toBe(beforeClear + mergeGold + interest + 20);
     const cleared = result.after.week;
     expect(cleared).toMatchObject({ act: 'raid', clearedActs: ['scout'] });
-    expect(cleared?.weeklyXp).toBeGreaterThanOrEqual(1200);
+    expect(cleared?.weeklyXp).toBeGreaterThanOrEqual(800);
 
     // The shop is open with a visit's stock: 2 Charms, 2 packs, 1 Voucher.
     expect(cleared?.shop).toMatchObject({
@@ -130,7 +132,8 @@ describe('a week of events', () => {
     expect(bought.status).toBe(200);
     const boughtMe = (bought.body as unknown as MutationResponse).me;
     expect(boughtMe.gold).toBe(goldBefore - (charm?.price ?? 0));
-    expect(boughtMe.charms.map((held) => held.id)).toEqual([charm?.charm.id]);
+    // The onboarding Charm, and the one bought.
+    expect(boughtMe.charms.map((held) => held.id)).toEqual(['whetstone', charm?.charm.id]);
     expect((bought.body as unknown as MutationResponse).week.shop?.charms[0]?.sold).toBe(true);
     const replay = await g.post('/shop/buy', buy);
     expect(replay.status).toBe(200);
@@ -154,7 +157,7 @@ describe('a week of events', () => {
       (await g.post('/pledges/play', { requestId: 'play-late-000001', pledgeId: 'mentor' })).body,
     ).toEqual({ error: 'window_closed' });
 
-    // Opening the next PR crosses the Raid target of 2,000: Act II clears, paying interest and 40, and
+    // Opening the next PR crosses the Raid target of 1,300: Act II clears, paying interest and 40, and
     // the free Pledge pack arrives.
     const payout = (r: Awaited<ReturnType<typeof step>>, clearGold: number): number => {
       const eventGold = Math.floor((r.row?.points ?? 0) / 10);
@@ -178,11 +181,17 @@ describe('a week of events', () => {
     expect(afterPick.week.freePack).toBeNull();
     expect(afterPick.me.deck).toHaveLength(6);
 
-    // The merge completes Strike (the third merge since it was played) and, on a weekly XP of 3,000, the
-    // Boss act: 100 gold, Renown +1, and the run is over with the shop still open.
+    // The merge completes Strike (the third merge since it was played) and, past a weekly XP of 1,800, the
+    // Boss act. It is Wednesday, but the Raid has cleared, so the Mogul is already being fought: 100 gold, Renown +1, and the run is over with the shop still open.
     await step(g, 'pull_request_review.approved', 32);
     result = await step(g, 'pull_request.closed.merged', 32);
     expect(result.row?.breakdown.some((line) => line.label === 'Pledge: Strike')).toBe(true);
+    expect(result.row?.monster).toBe('two-pizza-boss');
+    expect(
+      result.row?.breakdown.some((line) => line.label.includes('The Two-Pizza Boss: party bonus')),
+    ).toBe(true);
+    expect(result.after.kills['two-pizza-boss']).toBe(1);
+    const firstMogulKill = result.row?.at;
     expect(result.after.week?.pledgeProgress.strike).toEqual({
       progress: 3,
       target: 3,
@@ -195,7 +204,7 @@ describe('a week of events', () => {
     // A Legendary Charm is offered on every 4th Renown, not the first.
     expect(result.after.week?.legendaryOffer).toBeNull();
 
-    // Friday, in the Boss window: the Mogul's modifier applies and its kill is recorded in the Bestiary.
+    // Friday, the Boss long beaten: the modifier stays on to the end of the week, and kills still count.
     g.clock.now = START + 4 * DAY;
     await step(g, 'pull_request.opened', 33);
     await step(g, 'pull_request_review.approved', 33);
@@ -204,10 +213,8 @@ describe('a week of events', () => {
     expect(
       result.row?.breakdown.some((line) => line.label.includes('The Two-Pizza Boss: party bonus')),
     ).toBe(true);
-    expect(result.after.kills['two-pizza-boss']).toBe(1);
-    expect(result.after.firstSeen['two-pizza-boss']).toBe(
-      new Date(result.row ? Date.parse(result.row.at) : 0).toISOString(),
-    );
+    expect(result.after.kills['two-pizza-boss']).toBe(2);
+    expect(result.after.firstSeen['two-pizza-boss']).toBe(firstMogulKill);
     expect(result.after.kills['merge-goblin']).toBeGreaterThan(0);
     // Nothing clears twice: Renown stays 1 and the three acts stay cleared.
     expect(result.after.renown).toBe(1);
@@ -264,26 +271,26 @@ describe('the Monday rollover', () => {
       mogul: 'rocket-man',
       pledgeWindowOpen: true,
     });
-    // One closed week is not three, so the flat 2,000 base applies, but no target may exceed twice last
-    // week's 793 XP.
-    expect(lastWeek.weeklyXp).toBe(793);
-    expect(next.targets).toEqual({ scout: 1200, raid: 1586, boss: 1586 });
+    // One closed week is not three, so the flat 2,000 XP is the floor of the base: last week's 262 work is
+    // worth less than that at the level 2 Zone, and twice it is above every target.
+    expect(lastWeek.weeklyXp).toBe(622);
+    expect(next.targets).toEqual({ scout: 800, raid: 1300, boss: 1800 });
     expect(next.hand).toHaveLength(5);
 
     // Last week had a merge, so the streak scored: 50 points x Power 1 x Zone for the level.
     const after = await me(g);
     const level = levelFor(before.xp);
-    const streakXp = Math.floor(50 * zoneFor(level, 1.6));
+    const streakXp = Math.floor(50 * zoneFor(level, 1.25));
     expect(after.xp).toBe(before.xp + streakXp);
     expect(after.skillXp.endurance).toBe(before.skillXp.endurance + streakXp);
-    // 733 of the 793 XP earned was Smithing (92%), so the closed week makes them a Smith.
+    // 575 of the 622 XP earned was Smithing (92%), so the closed week makes them a Smith.
     expect(after.vocation).toBe('Smith');
     expect(after.gold).toBe(before.gold + 5);
     const streakRow = (await log(g))[0];
     expect(streakRow).toMatchObject({ kind: 'weekly_streak', points: 50, xp: streakXp });
     expect(streakRow?.repoId).toBeUndefined();
     expect((await g.db.getProfile(AUTHOR_ID, true))?.streakWeeks).toBe(1);
-    expect((await g.db.getProfile(AUTHOR_ID, true))?.history).toEqual([lastWeek.weeklyXp]);
+    expect((await g.db.getProfile(AUTHOR_ID, true))?.workHistory).toEqual([262]);
 
     // The reviewer scored reviews and a verified kill but never merged: three scoring events do not make
     // three reviews, so their streak is not credited.
@@ -323,7 +330,7 @@ describe('the Monday rollover', () => {
       player: toPlayerState(profile as NonNullable<typeof profile>),
       now: MONDAY_NEXT,
       seed: 21,
-      history: [],
+      workHistory: [],
     });
     await g.db.createWeek(AUTHOR_ID, started.run);
     g.seeds.push(55);
@@ -337,21 +344,49 @@ describe('the Monday rollover', () => {
     expect(done?.streakWeeks).toBe(1);
   });
 
-  it('breaks the streak after a week with no activity and pads skipped weeks with zero', async () => {
+  it('pauses the streak over a week with no activity and pads skipped weeks with zero', async () => {
     const g = await playedWeek();
     g.clock.now = MONDAY_NEXT;
     await g.rollover();
-    // A quiet week: nothing scored, so the next rollover breaks the streak.
+    // A quiet week: nothing scored, so the next rollover pays nothing and keeps the count.
+    const paid = (await g.db.getProfile(AUTHOR_ID, true))?.xp;
     g.clock.now = MONDAY_NEXT + 7 * DAY;
     await g.rollover();
-    expect((await g.db.getProfile(AUTHOR_ID, true))?.streakWeeks).toBe(0);
+    expect(await g.db.getProfile(AUTHOR_ID, true)).toMatchObject({ streakWeeks: 1, xp: paid });
     // Then two weeks pass with no rollover at all: the player's next request starts the run lazily.
     g.clock.now = MONDAY_NEXT + 21 * DAY + 3 * HOUR;
     const lazy = await week(g);
     expect(lazy.weekKey).toBe('2026-W50');
     const profile = await g.db.getProfile(AUTHOR_ID, true);
-    // 793 from week 46, then weeks 47, 48 and 49 with nothing in them.
-    expect(profile?.history).toEqual([793, 0, 0, 0]);
+    // 262 work from week 46, then weeks 47, 48 and 49 with nothing in them.
+    expect(profile?.workHistory).toEqual([262, 0, 0, 0]);
+    expect(profile?.streakWeeks).toBe(1);
+
+    // The next active week continues from where the count paused.
+    await playLife(g, 31);
+    g.clock.now = MONDAY_NEXT + 28 * DAY;
+    await g.rollover();
+    expect((await g.db.getProfile(AUTHOR_ID, true))?.streakWeeks).toBe(2);
+    expect((await log(g))[0]).toMatchObject({ kind: 'weekly_streak', points: 100 });
+  });
+
+  it('pays an active week once when the rollover runs several weeks late', async () => {
+    const g = await playedWeek();
+    const before = (await g.db.getProfile(AUTHOR_ID, true))?.xp ?? 0;
+    g.clock.now = MONDAY_NEXT + 21 * DAY;
+    await g.rollover();
+    const paid = await g.db.getProfile(AUTHOR_ID, true);
+    expect(paid?.streakWeeks).toBe(1);
+    expect(paid?.xp).toBeGreaterThan(before);
+
+    // Neither a repeat nor the following weeks pay week 46 again.
+    await g.rollover();
+    g.clock.now = MONDAY_NEXT + 28 * DAY;
+    await g.rollover();
+    expect(await g.db.getProfile(AUTHOR_ID, true)).toMatchObject({ streakWeeks: 1, xp: paid?.xp });
+    const streaks = (await log(g)).filter((row) => row.kind === 'weekly_streak');
+    // Dated as an on-time rollover would have dated it: the Monday after the week it pays for.
+    expect(streaks.map((row) => row.at)).toEqual(['2026-11-16T00:00:00.000Z']);
   });
 
   it('starts the new week with Pledge progress, the played hand and Loaded Dice reset', async () => {
@@ -381,28 +416,66 @@ describe('the Monday rollover', () => {
     });
   });
 
-  it('sets targets from the 8-week median, never above twice the previous week', async () => {
+  it('sets targets from the 8-week median work at the current Zone, never above twice last week', async () => {
     const g = makeGame();
     await g.signIn(AUTHOR_ID);
     await g.signIn(REVIEWER_ID);
-    const history = [3000, 4000, 5000, 3500];
+    const workHistory = [3000, 4000, 5000, 3500];
     for (const [id, thisWeek] of [
       [AUTHOR_ID, 3600],
       [REVIEWER_ID, 800],
     ] as const) {
       await week(g, id);
       const profile = await g.db.getProfile(id, true);
-      await g.db.saveProfile(id, profile?.version ?? 0, { history });
-      await g.db.addWeekCredit(id, '2026-46', { xp: thisWeek, merge: false, review: false });
+      await g.db.saveProfile(id, profile?.version ?? 0, { workHistory });
+      // XP far from the work: the targets must not come from it.
+      await g.db.addWeekCredit(id, '2026-46', {
+        xp: 999_999,
+        work: thisWeek,
+        merge: false,
+        review: false,
+      });
     }
     g.clock.now = MONDAY_NEXT;
     await g.rollover();
 
-    // Median of 3000, 4000, 5000, 3500, 3600 is 3600: 60%, 100%, 150%.
-    expect((await week(g, AUTHOR_ID)).targets).toEqual({ scout: 2160, raid: 3600, boss: 5400 });
-    // A quiet week of 800 XP caps every target at 1,600 (a vacation does not wreck the next week).
-    expect((await week(g, REVIEWER_ID)).targets).toEqual({ scout: 1600, raid: 1600, boss: 1600 });
-    expect((await g.db.getProfile(AUTHOR_ID, true))?.history).toEqual([...history, 3600]);
+    // Median work of 3000, 4000, 5000, 3500, 3600 is 3600: 40%, 65%, 90% of it at the level 1 Zone.
+    // The other player's last week is 800, so their median is 3500.
+    const zone = zoneFor(1, 1.25);
+    expect((await week(g, AUTHOR_ID)).targets).toEqual({
+      scout: Math.round(0.4 * 3600 * zone),
+      raid: Math.round(0.65 * 3600 * zone),
+      boss: Math.round(0.9 * 3600 * zone),
+    });
+    // A quiet week of 800 work caps every target at 1,600 x Zone (a vacation does not wreck the next week).
+    const cap = Math.round(1600 * zone);
+    expect((await week(g, REVIEWER_ID)).targets).toEqual({
+      scout: Math.round(0.4 * 3500 * zone),
+      raid: cap,
+      boss: cap,
+    });
+    expect((await g.db.getProfile(AUTHOR_ID, true))?.workHistory).toEqual([...workHistory, 3600]);
+  });
+
+  it('prices the work history at the level and exponent the player has as the run starts', async () => {
+    const g = makeGame();
+    await g.signIn(AUTHOR_ID);
+    await week(g);
+    const profile = await g.db.getProfile(AUTHOR_ID, true);
+    await g.db.saveProfile(AUTHOR_ID, profile?.version ?? 0, {
+      workHistory: [2000, 2000, 2000],
+      xp: D2_XP[30],
+      vouchers: ['overclock'],
+    });
+    g.clock.now = MONDAY_NEXT;
+    await g.rollover();
+    // The closed week did nothing, so the history ends in 0: no cap, median 2000.
+    const zone = zoneFor(30, 1.3);
+    expect((await week(g)).targets).toEqual({
+      scout: Math.round(0.4 * 2000 * zone),
+      raid: Math.round(0.65 * 2000 * zone),
+      boss: Math.round(0.9 * 2000 * zone),
+    });
   });
 });
 
@@ -439,7 +512,7 @@ describe('a request whose clock is just behind the rollover', () => {
     expect(g.fake.writeCalls).toBe(writes);
     expect(await g.db.getProfile(AUTHOR_ID, true)).toEqual(profile);
     expect((await log(g)).length).toBe(rows);
-    expect((await g.db.getProfile(AUTHOR_ID, true))?.history).toEqual([793]);
+    expect((await g.db.getProfile(AUTHOR_ID, true))?.workHistory).toEqual([262]);
   });
 
   it('builds a week that is missing for a profile that is ahead of its clock, for the week the profile is in', async () => {

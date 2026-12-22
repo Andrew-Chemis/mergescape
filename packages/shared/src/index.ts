@@ -13,6 +13,7 @@ export * from './gear';
 export * from './math';
 export * from './moguls';
 export * from './normalize';
+export * from './onboarding';
 export * from './pets';
 export * from './pledges';
 export * from './power';

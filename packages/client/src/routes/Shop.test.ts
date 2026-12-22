@@ -89,7 +89,7 @@ describe('Shop layout', () => {
   it('says so when the shop is closed, and links to the Run Map', async () => {
     await shop({ variant: 'monday' });
     const closed = region('The shop is closed');
-    expect(closed.textContent).toContain('Your next act is Scout, 1,422,000 XP away.');
+    expect(closed.textContent).toContain('Your next act is Scout, 290,824 XP away.');
     expect(within(closed).getByRole('link', { name: 'See the Run Map' }).getAttribute('href')).toBe(
       '#/map',
     );

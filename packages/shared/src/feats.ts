@@ -75,7 +75,7 @@ export interface FeatContext {
   /** Character level (after the event being evaluated). */
   level: number;
   renown: number;
-  /** Consecutive qualifying weeks (after the event being evaluated). */
+  /** Active (qualifying) weeks on the weekly streak, after the event being evaluated. */
   streakWeeks: number;
   /** How many of the six v1 pets the player owns. */
   corePets: number;
@@ -335,8 +335,8 @@ export const FEATS: readonly FeatDefinition[] = [
     name: 'Perennial',
     category: 'endurance',
     hidden: false,
-    hint: 'Keep the weekly streak going for ten weeks.',
-    description: 'Ten weeks in a row, and nobody asked you to.',
+    hint: 'Reach ten active weeks on the weekly streak.',
+    description: 'Ten active weeks, and nobody asked you to.',
     condition: (ctx) => ratio(ctx.streakWeeks, R.perennialWeeks),
     reward: reward({ title: 'Perennial' }),
   },
@@ -345,7 +345,7 @@ export const FEATS: readonly FeatDefinition[] = [
     name: 'Evergreen',
     category: 'endurance',
     hidden: false,
-    hint: 'Keep the weekly streak going for half a year.',
+    hint: 'Reach twenty-six active weeks on the weekly streak.',
     description: 'Twenty-six weeks. Take a holiday; nothing is lost.',
     condition: (ctx) => ratio(ctx.streakWeeks, R.evergreenWeeks),
     reward: reward({ title: 'Evergreen' }),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { weekKeyStartMs } from '@mergescape/shared';
-import { fixtureLogEntries } from './fixtures/state';
-import { ACT_DAYS, daysLeft, isElite, weekKills, weekNumber } from './runmap';
+import { fixtureLogEntries, fixtureWeek } from './fixtures/state';
+import { daysLeft, isElite, weekKills, weekNumber } from './runmap';
 import type { LogEntry } from './types';
 
 const DAY = 24 * 3_600_000;
@@ -49,19 +49,21 @@ describe('daysLeft', () => {
 
 describe('weekKills', () => {
   const entries = fixtureLogEntries(NOW);
+  const targets = fixtureWeek(NOW).targets;
 
   it('groups this week by act and monster, oldest first, with elites alone', () => {
-    const { nodes, mogulKills, total } = weekKills(entries, '2026-46', 'rocket-man');
+    const { nodes, mogulKills, total } = weekKills(entries, '2026-46', 'rocket-man', targets, 0);
     expect(nodes.scout.map((n) => [n.monster, n.count, n.elite])).toEqual([
       ['scope-creep', 1, true],
-      ['merge-goblin', 2, false],
+      ['merge-goblin', 3, false],
       ['rebase-hydra', 1, true],
       ['legacy-golem', 1, false],
+      // The merge that clears the Scout target still belongs to the Scout act.
+      ['flaky-test-wraith', 1, false],
     ]);
     expect(nodes.raid.map((n) => [n.monster, n.count])).toEqual([
-      ['merge-goblin', 2],
-      ['flaky-test-wraith', 1],
       ['nitpick-imp', 2],
+      ['merge-goblin', 1],
     ]);
     expect(nodes.boss).toEqual([]);
     expect(mogulKills).toBe(0);
@@ -72,7 +74,7 @@ describe('weekKills', () => {
   it('puts two elites of one kind on two nodes, and gives every node a unique key', () => {
     const hydra = entries.find((e) => e.monster === 'rebase-hydra') as LogEntry;
     const twin: LogEntry = { ...hydra, id: `${hydra.at}#twin` };
-    const { nodes } = weekKills([...entries, twin], '2026-46', null);
+    const { nodes } = weekKills([...entries, twin], '2026-46', null, targets, 0);
     expect(nodes.scout.filter((n) => n.monster === 'rebase-hydra')).toHaveLength(2);
     const keys = Object.values(nodes)
       .flat()
@@ -82,19 +84,18 @@ describe('weekKills', () => {
 
   it("counts kills on this week's Mogul instead of drawing them", () => {
     const goblin = entries[0] as LogEntry;
-    // Saturday 14 November 2026: the Boss window.
     const at = new Date(Date.UTC(2026, 10, 14, 10, 0)).toISOString();
     const onMogul: LogEntry = { ...goblin, id: `${at}#m`, at, monster: 'rocket-man' };
     const onOther: LogEntry = { ...goblin, id: `${at}#o`, at, monster: 'hoodie' };
-    const result = weekKills([onMogul, onMogul, onOther], '2026-46', 'rocket-man');
+    const result = weekKills([onMogul, onMogul, onOther], '2026-46', 'rocket-man', targets, 0);
     expect(result.mogulKills).toBe(2);
     expect(result.nodes.boss).toEqual([]);
     expect(result.total).toBe(3);
   });
 
   it('ignores rows outside the week, rows with no monster, and a bad week key', () => {
-    expect(weekKills(entries, '2026-47', null).total).toBe(0);
-    expect(weekKills(entries, 'nope', null)).toEqual({
+    expect(weekKills(entries, '2026-47', null, targets, 0).total).toBe(0);
+    expect(weekKills(entries, 'nope', null, targets, 0)).toEqual({
       nodes: { scout: [], raid: [], boss: [] },
       mogulKills: 0,
       total: 0,
@@ -102,7 +103,91 @@ describe('weekKills', () => {
   });
 });
 
-describe('elites and act days', () => {
+describe('weekKills: lanes follow the acts, not the calendar', () => {
+  const targets = { scout: 100, raid: 250, boss: 400 };
+  const template = fixtureLogEntries(NOW)[0] as LogEntry;
+  /** A row `minutes` after Monday 00:00 of week 46. */
+  const row = (
+    minutes: number,
+    xp: number,
+    monster: LogEntry['monster'],
+    kind: LogEntry['kind'] = 'pr_merged',
+  ): LogEntry => {
+    const at = new Date(Date.UTC(2026, 10, 9) + minutes * 60_000).toISOString();
+    return { ...template, id: `${at}#${minutes}`, at, xp, monster, kind };
+  };
+  const lanes = (rows: LogEntry[], weeklyXp = 0) => {
+    const { nodes } = weekKills(rows, '2026-46', null, targets, weeklyXp);
+    return {
+      scout: nodes.scout.map((n) => n.monster),
+      raid: nodes.raid.map((n) => n.monster),
+      boss: nodes.boss.map((n) => n.monster),
+    };
+  };
+
+  it('puts each kill in the act that was current when it was scored', () => {
+    // All on Monday: the act comes from the running total.
+    expect(
+      lanes([
+        row(1, 99, 'merge-goblin'),
+        row(2, 1, 'nitpick-imp'),
+        row(3, 150, 'legacy-golem'),
+        row(4, 500, 'flaky-test-wraith'),
+        row(5, 10, 'scope-creep'),
+      ]),
+    ).toEqual({
+      scout: ['merge-goblin', 'nitpick-imp'],
+      raid: ['legacy-golem'],
+      // Past the Boss target too, rows stay in the Boss lane.
+      boss: ['flaky-test-wraith', 'scope-creep'],
+    });
+  });
+
+  it('advances by at most one act per row, and reads rows oldest first', () => {
+    expect(
+      lanes([row(3, 1, 'legacy-golem'), row(2, 1, 'nitpick-imp'), row(1, 1_000, 'merge-goblin')]),
+    ).toEqual({ scout: ['merge-goblin'], raid: ['nitpick-imp'], boss: ['legacy-golem'] });
+  });
+
+  it('keeps a quiet week in the Scout lane, whatever the day', () => {
+    // Saturday: no calendar window sends this to the Boss.
+    expect(lanes([row(5 * 24 * 60, 10, 'merge-goblin')])).toEqual({
+      scout: ['merge-goblin'],
+      raid: [],
+      boss: [],
+    });
+  });
+
+  it('starts from the XP earned before the oldest loaded row', () => {
+    const newest = [row(10, 40, 'merge-goblin'), row(11, 30, 'nitpick-imp')];
+    // 230 XP came before these rows: the Raid is current, and the first of them clears it.
+    expect(lanes(newest, 300)).toEqual({
+      scout: [],
+      raid: ['merge-goblin'],
+      boss: ['nitpick-imp'],
+    });
+    // The Boss was already beaten before them.
+    expect(lanes(newest, 1_000)).toEqual({
+      scout: [],
+      raid: [],
+      boss: ['merge-goblin', 'nitpick-imp'],
+    });
+    // Every row loaded, or a log fresher than the week's total: the walk starts at the Scout.
+    for (const weeklyXp of [70, 40]) {
+      expect(lanes(newest, weeklyXp).scout).toEqual(['merge-goblin', 'nitpick-imp']);
+    }
+  });
+
+  it("does not count the weekly streak's XP towards a target", () => {
+    expect(lanes([row(1, 1_000, null, 'weekly_streak'), row(2, 10, 'merge-goblin')])).toEqual({
+      scout: ['merge-goblin'],
+      raid: [],
+      boss: [],
+    });
+  });
+});
+
+describe('elites', () => {
   it('names the four elites', () => {
     expect(
       (['rebase-hydra', 'scope-creep', 'release-dragon', 'silent-monolith'] as const).every(
@@ -111,9 +196,5 @@ describe('elites and act days', () => {
     ).toBe(true);
     expect(isElite('merge-goblin')).toBe(false);
     expect(isElite('rocket-man')).toBe(false);
-  });
-
-  it('labels the act windows as the mock does', () => {
-    expect(ACT_DAYS).toEqual({ scout: 'Mon–Tue', raid: 'Wed–Thu', boss: 'Fri–Sun' });
   });
 });

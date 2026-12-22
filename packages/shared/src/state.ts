@@ -1,4 +1,4 @@
-import { ZONE_EXPONENT } from './constants';
+import { ACT_IDS, ZONE_EXPONENT } from './constants';
 import { creditScoreResult, startingWallet } from './economy';
 import { starterDeck } from './pledges';
 import { emptySkillXp, SKILLS } from './skills';
@@ -20,7 +20,7 @@ export function createPlayerState(id: number): PlayerState {
     pledges: { played: [], progress: {}, completed: [] },
     feats: { unlocked: [], powerBonus: 0 },
     moguls: { current: null, bag: [], chain: 0, benched: null, boardWeek: null },
-    week: { loadedDiceUsed: false },
+    week: { loadedDiceUsed: false, act: ACT_IDS[0] },
     ...startingWallet(),
     renown: 0,
     vouchers: [],

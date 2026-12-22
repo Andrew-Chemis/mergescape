@@ -4,7 +4,9 @@
     ACT_CLEAR_GOLD,
     ACT_IDS,
     ACT_TARGET_FRACTION,
+    actTargets,
     FLAT_TARGET_XP,
+    MEDIAN_WEEKS,
     mogulDefinition,
     MOGUL_DISCLAIMER,
     weekKeyStartMs,
@@ -18,7 +20,7 @@
   import { formatInt } from '../lib/format';
   import { ACT_LABELS, MONSTER_NAMES } from '../lib/names';
   import { isNewWeek, markWeekSeen } from '../lib/reveal';
-  import { ACT_DAYS, daysLeft, weekKills, weekNumber } from '../lib/runmap';
+  import { daysLeft, weekKills, weekNumber } from '../lib/runmap';
   import type { Session } from '../lib/session.svelte';
   import { MONSTER_SPRITE } from '../lib/sprites';
 
@@ -28,11 +30,17 @@
 
   let { session }: Props = $props();
 
+  /** What a character with no closed weeks gets (Zone plays no part). */
+  const newTargets = Object.values(actTargets([], 1)).map(formatInt).join(', ');
+  const actPercents = ACT_IDS.map((act) => `${Math.round(ACT_TARGET_FRACTION[act] * 100)}%`);
+
   const me = $derived(session.me);
   const week = $derived(session.week);
   const mogul = $derived(week ? mogulDefinition(week.mogul) : null);
   const nextMogul = $derived(week?.nextMogul ? mogulDefinition(week.nextMogul) : null);
-  const kills = $derived(week ? weekKills(session.entries, week.weekKey, week.mogul) : null);
+  const kills = $derived(
+    week ? weekKills(session.entries, week.weekKey, week.mogul, week.targets, week.weeklyXp) : null,
+  );
   const left = $derived(week ? daysLeft(week.weekKey, session.now) : null);
   const bossCleared = $derived(week?.clearedActs.includes('boss') ?? false);
 
@@ -105,9 +113,7 @@
       <h2 id="norun-heading">No run yet</h2>
       <p>
         A run begins every Monday at 00:00 UTC: three acts, Scout, Raid and Boss, with an XP target
-        each. Until the first one starts, a new adventurer's targets are a flat {formatInt(
-          FLAT_TARGET_XP,
-        )} XP a week.
+        each. A new adventurer's targets are {newTargets} XP.
       </p>
     </section>
   {:else}
@@ -123,7 +129,6 @@
           <li class="act {state}" aria-current={state === 'now' ? 'step' : undefined}>
             <h3>
               Act {ACT_LABELS[act].numeral} &middot; {ACT_LABELS[act].name}
-              <span class="days">{ACT_DAYS[act]}</span>
             </h3>
             <p class="target num">
               {formatInt(week.targets[act])} XP{#if state === 'done'}&nbsp;&middot; cleared &check;{/if}
@@ -185,7 +190,7 @@
         <p class="scope">
           {mogul.scope === 'week'
             ? 'It applies all week, from Monday.'
-            : `It applies to events scored ${ACT_DAYS.boss}, the Boss act.`}
+            : 'It applies to events scored after the Raid act clears, until the week ends.'}
           {#if bossCleared}
             <i>Beaten this week.</i>
           {:else}
@@ -216,7 +221,10 @@
           {/each}
         </ul>
         <p class="dim small">
-          Targets are 60%, 100% and 150% of your median weekly XP over the last eight weeks.
+          Targets are {actPercents[0]}, {actPercents[1]} and {actPercents[2]} of the work you do in a
+          typical week, taken from your last {MEDIAN_WEEKS} weeks and turned into XP at your level when
+          the week starts. New adventurers start from a flat {formatInt(FLAT_TARGET_XP)} XP. No target
+          asks for more than twice last week's work.
         </p>
       </section>
     </div>
@@ -272,14 +280,6 @@
   .act h3 {
     font: 600 14px var(--display);
     color: var(--parch);
-  }
-
-  .days {
-    margin-left: 6px;
-    font: 600 11px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-dim);
   }
 
   .target {

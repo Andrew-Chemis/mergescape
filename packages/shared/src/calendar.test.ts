@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  actWindow,
   DAY_MS,
   HOUR_MS,
   MINUTE_MS,
@@ -21,9 +20,8 @@ describe('calendar', () => {
     expect(weekStartUtc(Date.UTC(2024, 11, 31, 10))).toBe(Date.UTC(2024, 11, 30));
   });
 
-  it('keeps the day and act helpers', () => {
+  it('keeps the day helper', () => {
     expect(utcDay(Date.UTC(2026, 10, 9, 23, 59))).toBe('2026-11-09');
-    expect(actWindow(Date.UTC(2026, 10, 15))).toBe('boss');
   });
 
   it('builds the duration constants from one another', () => {

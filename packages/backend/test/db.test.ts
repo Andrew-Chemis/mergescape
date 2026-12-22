@@ -505,22 +505,26 @@ describe('counters added once per delivery', () => {
       act: 'scout',
       clearedActs: [],
       weeklyXp: 0,
-      targets: { scout: 1200, raid: 2000, boss: 3000 },
+      weeklyWork: 0,
+      targets: { scout: 800, raid: 1300, boss: 1800 },
       mogul: 'two-pizza-boss',
       hand: [],
       played: [],
       shopSeed: 1,
       shop: null,
     });
-    const credit = { xp: 90, merge: true, review: false, id: 'delivery-1' };
-    expect((await db.addWeekCredit(USER, '2026-46', credit))?.run.weeklyXp).toBe(90);
+    const credit = { xp: 90, work: 40, merge: true, review: false, id: 'delivery-1' };
+    expect((await db.addWeekCredit(USER, '2026-46', credit))?.run).toMatchObject({
+      weeklyXp: 90,
+      weeklyWork: 40,
+    });
     // The repeat adds nothing and still answers with the week.
     const again = await db.addWeekCredit(USER, '2026-46', credit);
-    expect(again?.run.weeklyXp).toBe(90);
+    expect(again?.run).toMatchObject({ weeklyXp: 90, weeklyWork: 40 });
     expect(again?.merges).toBe(1);
     expect(
-      (await db.addWeekCredit(USER, '2026-46', { ...credit, id: 'delivery-2' }))?.run.weeklyXp,
-    ).toBe(180);
+      (await db.addWeekCredit(USER, '2026-46', { ...credit, id: 'delivery-2' }))?.run,
+    ).toMatchObject({ weeklyXp: 180, weeklyWork: 80 });
     expect(await db.addWeekCredit(USER, '2026-47', credit)).toBeNull();
     auditSchema(fake);
   });
@@ -591,6 +595,7 @@ describe('delivery dedupe', () => {
     const credit = {
       week: '2026-46',
       xp: 90,
+      work: 40,
       merge: false,
       review: true,
       commits: true,
@@ -603,7 +608,14 @@ describe('delivery dedupe', () => {
     });
     // Damaged entries are ignored rather than trusted.
     await db.update('DELIVERY', deliveryKey('delivery-1'), {
-      set: { credits: { odd: 'x', 'delivery-1': { week: 4 } } },
+      set: {
+        credits: {
+          odd: 'x',
+          'delivery-1': { week: 4 },
+          // No work: the ledger could not add the same amount again, so it is not trusted.
+          'delivery-2': { week: '2026-46', xp: 90, commits: true, row: null },
+        },
+      },
     });
     await db.releaseDelivery('delivery-1');
     expect(await db.claimDelivery('delivery-1', NOW + 2000)).toEqual({ credits: {} });
@@ -653,7 +665,8 @@ describe('weekly run', () => {
       act: 'scout',
       clearedActs: [],
       weeklyXp: 0,
-      targets: { scout: 1200, raid: 2000, boss: 3000 },
+      weeklyWork: 0,
+      targets: { scout: 800, raid: 1300, boss: 1800 },
       mogul: 'rocket-man',
       hand: [{ id: 'strike', name: 'Strike', upgraded: false }],
       played: [],
@@ -735,7 +748,7 @@ describe('run-layer profile fields', () => {
       mogulBenched: null,
       mogulBoardWeek: null,
       runWeek: null,
-      history: [],
+      workHistory: [],
       kills: {},
       firstSeen: {},
       weekState: null,
@@ -757,7 +770,7 @@ describe('run-layer profile fields', () => {
       mogulBenched: { charm: rubberDuck, weekKey: '2026-46' },
       mogulBoardWeek: '2026-46',
       runWeek: '2026-46',
-      history: [10, 20],
+      workHistory: [10, 20],
       kills: { 'merge-goblin': 4 },
       firstSeen: { 'merge-goblin': '2026-11-09T12:00:00.000Z' },
       weekState: {
@@ -780,7 +793,7 @@ describe('run-layer profile fields', () => {
       mogulBenched: { charm: rubberDuck, weekKey: '2026-46' },
       mogulBoardWeek: '2026-46',
       runWeek: '2026-46',
-      history: [10, 20],
+      workHistory: [10, 20],
       kills: { 'merge-goblin': 4 },
       firstSeen: { 'merge-goblin': '2026-11-09T12:00:00.000Z' },
       weekState: {
@@ -929,7 +942,8 @@ describe('week items', () => {
     act: 'scout',
     clearedActs: [],
     weeklyXp: 0,
-    targets: { scout: 1200, raid: 2000, boss: 3000 },
+    weeklyWork: 0,
+    targets: { scout: 800, raid: 1300, boss: 1800 },
     mogul: 'rocket-man',
     hand: [],
     played: [],
@@ -981,16 +995,22 @@ describe('week items', () => {
   it('adds XP and the streak counters atomically and returns the week', async () => {
     const { db } = makeDb();
     await db.createWeek(USER, baseRun());
-    const merged = await db.addWeekCredit(USER, '2026-46', { xp: 700, merge: true, review: false });
+    const merged = await db.addWeekCredit(USER, '2026-46', {
+      xp: 700,
+      work: 300,
+      merge: true,
+      review: false,
+    });
     expect(merged).toMatchObject({ run: { weeklyXp: 700 }, merges: 1, reviews: 0, version: 0 });
     const reviewed = await db.addWeekCredit(USER, '2026-46', {
       xp: 90,
+      work: 40,
       merge: false,
       review: true,
     });
     expect(reviewed).toMatchObject({ run: { weeklyXp: 790 }, merges: 1, reviews: 1 });
     expect(
-      await db.addWeekCredit(USER, '2026-47', { xp: 5, merge: false, review: false }),
+      await db.addWeekCredit(USER, '2026-47', { xp: 5, work: 2, merge: false, review: false }),
     ).toBeNull();
   });
 });
@@ -1119,7 +1139,7 @@ describe('schema guard', () => {
         'mogul_benched',
         'mogul_board_week',
         'run_week',
-        'history',
+        'work_history',
         'kills',
         'first_seen',
         'wk_week',
@@ -1183,6 +1203,7 @@ describe('schema guard', () => {
         'act',
         'cleared_acts',
         'weekly_xp',
+        'weekly_work',
         'targets',
         'mogul',
         'hand',

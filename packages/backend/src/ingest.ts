@@ -47,8 +47,11 @@ import {
   clearAct,
   createPlayerState,
   evaluateFeats,
+  grantCharm,
   levelFor,
   lifetimeMerges,
+  ONBOARDING,
+  onboardingCharm,
   riposteCreditEvents,
   score,
   sendExpedition,
@@ -92,7 +95,7 @@ import {
 } from './optimistic';
 import type { RetryClock } from './optimistic';
 import { buildPRState } from './pr-state';
-import { depthPatch, scorerStateOf, toPlayerState } from './player';
+import { actClearName, depthPatch, scorerStateOf, toPlayerState } from './player';
 import { loadCurrent } from './runs';
 import type { RunContext } from './runs';
 import { randomSeed } from './seed';
@@ -109,9 +112,6 @@ const creditMarker = (creditId: string): string =>
  * the loops inside each credit. It keeps the delivery well inside the ingest Lambda's 10 s.
  */
 export const MAX_DELIVERY_WAIT_MS = 6_000;
-
-/** The one expedition the game sends on its own: the free 4 h Forage to Koko Woods after the first scored event. */
-const ONBOARDING = { region: 'koko-woods', choice: 'forage' } as const;
 
 export interface IngestContext {
   db: Db;
@@ -445,8 +445,11 @@ function scoreWrite(
   depth: ProfilePatch,
 ): ScoreWrite {
   const updates = result.counterUpdates;
-  // Supplies, Feat counters, Feats and the onboarding expedition ride in the same guarded write.
+  // Supplies, Feat counters, Feats, the onboarding Charm and expedition ride in the same guarded write.
   const patch: NonNullable<ScoreWrite['patch']> = { ...depth };
+  if (after.charms !== before.charms) {
+    patch.charms = after.charms; // the onboarding Charm
+  }
   if (updates.repoMerges !== undefined) {
     patch.repoMerges = after.repoMerges;
   }
@@ -475,7 +478,7 @@ function scoreWrite(
 }
 
 /**
- * Add a scored event's XP to the week, and clear the act if the target is now met (Requirement 6.5). The
+ * Add a scored event's XP and work to the week, and clear the act if the target is now met (Requirement 6.5). The
  * add is made once per credit (its id is recorded with it) and returns the week's new total, so concurrent
  * events agree on whose XP crossed the line.
  *
@@ -496,6 +499,7 @@ async function creditWeek(
   const weekKey = credit.week;
   const week = await ctx.db.addWeekCredit(userId, weekKey, {
     xp: credit.xp,
+    work: credit.work,
     merge: credit.merge,
     review: credit.review,
     id: creditId,
@@ -514,7 +518,7 @@ async function creditWeek(
       gold: cleared.player.gold - after.gold,
       renown: cleared.clear.renown - after.renown,
     },
-    `${weekKey}:${act}`,
+    actClearName(weekKey, act),
   );
   if (paid === 'gone') {
     return;
@@ -629,18 +633,26 @@ async function credit(
       }
       const result = score(event, player, prState, now);
       // What the event does to the character beyond its XP (tasks.md 22): bank its supplies, count it toward
-      // the Feats and unlock the ones it reaches, and send the onboarding expedition after the first one.
+      // the Feats and unlock the ones it reaches, and after the first one grant the onboarding Charm and
+      // send the onboarding expedition.
       const scored = applyScoreResult(player, prState, result).player;
       const banked = addSupplies(scored, result.supplies);
       const evaluation = evaluateFeats(player, event, prState, result, now);
       const featured = applyFeats(banked, evaluation, now);
       let after = featured.player;
+      const gift = onboardingCharm(player, event, result);
+      if (gift) {
+        const granted = grantCharm(after, gift);
+        if (granted.ok) {
+          after = granted.player;
+        }
+      }
       let onboarding: ExpeditionState | null = null;
       if (result.skip === null && !isBackfill(event) && (player.expedition ?? null) === null) {
         const sent = sendExpedition(
           after,
-          ONBOARDING.region,
-          ONBOARDING.choice,
+          ONBOARDING.expedition.region,
+          ONBOARDING.expedition.choice,
           now,
           (ctx.rollSeed ?? randomSeed)(),
         );
@@ -655,6 +667,7 @@ async function credit(
       const decided: DeliveryCredit = {
         week: run.weekKey,
         xp: result.xp,
+        work: result.work,
         merge: event.kind === 'pr_merged',
         review: event.kind === 'review_submitted',
         row,

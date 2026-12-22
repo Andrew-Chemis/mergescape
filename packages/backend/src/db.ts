@@ -159,8 +159,8 @@ export interface ProfileItem {
   mogulBoardWeek: string | null;
   /** The week key the profile has been rolled into (the run exists once this equals the current week). */
   runWeek: string | null;
-  /** Weekly XP of the last 8 closed weeks, oldest first. */
-  history: number[];
+  /** Weekly work (XP before Zone) of the last 8 closed weeks, oldest first. */
+  workHistory: number[];
   /** Bestiary: kills per monster and the instant each was first seen. */
   kills: Partial<Record<MonsterId, number>>;
   firstSeen: Partial<Record<MonsterId, string>>;
@@ -238,7 +238,7 @@ export interface ProfilePatch {
   mogulBenched?: BenchedCharm | null;
   mogulBoardWeek?: string | null;
   runWeek?: string;
-  history?: readonly number[];
+  workHistory?: readonly number[];
   kills?: Readonly<Partial<Record<MonsterId, number>>>;
   firstSeen?: Readonly<Partial<Record<MonsterId, string>>>;
   weekState?: WeekScorerState;
@@ -393,6 +393,8 @@ export interface DeliveryCredit {
   /** The week the XP belongs to. */
   week: string;
   xp: number;
+  /** The event's work (XP before Zone), added to the week beside the XP. */
+  work: number;
   merge: boolean;
   review: boolean;
   /** The Combat Log row of the event; null when it earned none. */
@@ -558,7 +560,7 @@ function toProfile(item: Attrs): ProfileItem {
       : null,
     mogulBoardWeek: str(item, 'mogul_board_week'),
     runWeek: str(item, 'run_week'),
-    history: list<number>(item.history),
+    workHistory: list<number>(item.work_history),
     kills: record<number>(item.kills),
     firstSeen: record<string>(item.first_seen),
     weekState: toWeekState(item),
@@ -639,10 +641,16 @@ function toWeekState(item: Attrs): WeekScorerState | null {
 function toCredits(value: unknown): Record<string, DeliveryCredit> {
   const credits: Record<string, DeliveryCredit> = {};
   for (const [id, entry] of Object.entries(record<unknown>(value))) {
-    if (isRecord(entry) && typeof entry.week === 'string' && typeof entry.xp === 'number') {
+    if (
+      isRecord(entry) &&
+      typeof entry.week === 'string' &&
+      typeof entry.xp === 'number' &&
+      typeof entry.work === 'number'
+    ) {
       credits[id] = {
         week: entry.week,
         xp: entry.xp,
+        work: entry.work,
         merge: entry.merge === true,
         review: entry.review === true,
         row: isRecord(entry.row) ? (entry.row as unknown as EventRow) : null,
@@ -876,7 +884,7 @@ function profileOps(patch: ProfilePatch): { set: Attrs; remove: string[] } {
     ['charms', patch.charms],
     ['repo_merges', patch.repoMerges],
     ['mogul_bag', patch.mogulBag],
-    ['history', patch.history],
+    ['work_history', patch.workHistory],
     ['kills', patch.kills],
     ['first_seen', patch.firstSeen],
     ['satchel', patch.satchel],
@@ -1944,7 +1952,8 @@ export class Db {
   }
 
   /**
-   * Add a scored event's XP to the week, and count it toward the weekly streak, in one atomic update.
+   * Add a scored event's XP and work to the week, and count it toward the weekly streak, in one atomic
+   * update.
    * Returns the week as it is afterwards, or null when there is no such week.
    *
    * With `id` (the credit's name) the credit is added once: the id is recorded in the same update, and an
@@ -1954,9 +1963,9 @@ export class Db {
   async addWeekCredit(
     userId: number,
     weekKey: string,
-    credit: { xp: number; merge: boolean; review: boolean; id?: string },
+    credit: { xp: number; work: number; merge: boolean; review: boolean; id?: string },
   ): Promise<WeekItem | null> {
-    const add: Attrs = { weekly_xp: credit.xp };
+    const add: Attrs = { weekly_xp: credit.xp, weekly_work: credit.work };
     if (credit.merge) {
       add.merges = 1;
     }
@@ -2134,6 +2143,7 @@ function runToAttributes(run: RunState): Attrs {
     week_key: run.weekKey,
     cleared_acts: run.clearedActs,
     weekly_xp: run.weeklyXp,
+    weekly_work: run.weeklyWork,
     targets: { ...run.targets },
     mogul: run.mogul,
     hand: run.hand.map((pledge) => ({ ...pledge })),
@@ -2157,6 +2167,7 @@ function toRunState(item: Attrs): RunState {
       ? item.cleared_acts
       : []) as RunState['clearedActs'],
     weeklyXp: num(item, 'weekly_xp', 0),
+    weeklyWork: num(item, 'weekly_work', 0),
     targets: (item.targets ?? { scout: 0, raid: 0, boss: 0 }) as RunState['targets'],
     mogul: str(item, 'mogul') as RunState['mogul'],
     hand: (Array.isArray(item.hand) ? item.hand : []) as RunState['hand'],
