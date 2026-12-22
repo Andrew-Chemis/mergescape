@@ -27,6 +27,7 @@ import {
   PLEDGES,
   pledgeWindowOpen,
   starterDeck,
+  WEEK_MS,
 } from '@mergescape/shared';
 import type { Charm, MonsterId, Pledge, VoucherId } from '@mergescape/shared';
 import type {
@@ -300,14 +301,31 @@ export function fixtureMe(
   weekOverrides: Partial<WeekSummary> = {},
   overrides: Partial<MeResponse> = {},
 ): MeResponse {
-  return { ...baseMe(now, variant, weekOverrides), ...overrides };
+  return {
+    ...baseMe(now, variant, weekOverrides),
+    accessStale: false,
+    // On a fresh Monday the week before is the one the Town panel summarises.
+    lastWeek:
+      variant === 'monday'
+        ? {
+            weekKey: isoWeekKey(now - WEEK_MS),
+            xp: 61_250,
+            actsCleared: 3,
+            mogul: 'rocket-man',
+            bossBeaten: true,
+            merges: 4,
+            reviews: 9,
+          }
+        : null,
+    ...overrides,
+  };
 }
 
 function baseMe(
   now: number,
   variant: FixtureVariant,
   weekOverrides: Partial<WeekSummary>,
-): MeResponse {
+): Omit<MeResponse, 'accessStale' | 'lastWeek'> {
   const depth = fixtureDepth(now, variant);
   if (variant === 'day0') {
     // The first kill: 501 XP, 21 gold, the free Common Charm and one Merge Goblin on the board.

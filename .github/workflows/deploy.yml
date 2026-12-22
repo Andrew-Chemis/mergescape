@@ -196,13 +196,18 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "::notice::packages/client/dist/index.html not found, skipping the Pages deployment."
           fi
+      # The name carries the attempt: re-running a failed job keeps the first attempt's artifact, and
+      # deploy-pages refuses a run that has two of the same name.
       - uses: actions/upload-pages-artifact@v5
         if: steps.dist.outputs.exists == 'true'
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: packages/client/dist
       - id: deployment
         uses: actions/deploy-pages@v5
         if: steps.dist.outputs.exists == 'true'
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
   # The last word on a deploy: what a visitor, GitHub and a README would ask for, asked of the live addresses.
   # It needs no AWS credentials and reads no secret. The addresses are job outputs and repository variables.

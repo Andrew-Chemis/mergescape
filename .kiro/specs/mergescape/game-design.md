@@ -63,7 +63,7 @@ Four nested loops. Each has an input, a decision, a payoff and an anticipation h
 ### 5.1 Moment loop (seconds, triggered by real work)
 
 - **Input:** a merge, review or comment lands.
-- **Automatic:** character walks to the dungeon, fights the matching monster, score ticker rolls (Points × Power × Zone), XP and skill XP bars move, **supplies** drop (see §6), the Combat Log gains a row.
+- **Automatic:** character walks to the dungeon, fights the matching monster, score ticker rolls (Points × Power × Zone), XP and skill XP bars move, **supplies** drop (see §6), the Combat Log gains a row. An event that earns nothing (a draft, a limit reached, your own pull request, or work the game could not count because it could not see the player's access to the repository) leaves a muted zero-XP row that says why in one plain sentence; it counts toward nothing.
 - **Decision:** none. This loop is pure feedback.
 - **Hook:** the row shows "+3 Ore, +1 Lore" under the XP, so the player knows there is something to spend.
 
@@ -80,6 +80,7 @@ Four nested loops. Each has an input, a decision, a payoff and an anticipation h
 - **Decisions:** Pledges (Monday), shop purchases at each act clear, what to save gold for (vouchers), whether to swap Charms before the Boss.
 - **Payoff:** act gold, shop visits, Mogul kill, Renown +1, Legendary offers.
 - **Hook:** the Mogul for *next* week is hidden until Monday (unless you own the Oracle Charm), and the shop re-rolls are gone when the week ends.
+- **Hook:** from Monday Town shows a small summary of last week (XP, acts cleared, the Boss, merges, reviews) until the player dismisses it. A quiet week gets a kind line, never a scolding. A Charm can be sold at any time, with the shop open or closed, for the same price; re-roll, stock and locks are not touched by a sale.
 
 ### 5.4 Seasonal loop (months)
 

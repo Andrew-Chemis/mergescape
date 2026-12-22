@@ -39,13 +39,14 @@ import type {
   PackOption,
   PlayerState,
 } from '@mergescape/shared';
-import type { InstallationItem, StoredEventRow } from './db';
+import type { InstallationItem, StoredEventRow, StoredLastWeek } from './db';
 import type {
   ExpeditionStatus,
   ExpeditionView,
   FeatsResponse,
   ForgeView,
   InstallationSummary,
+  LastWeekSummary,
   LogEntry,
   LogEventKind,
   MeResponse,
@@ -198,7 +199,24 @@ export function toMeResponse(current: Current, now: number): MeResponse {
     expedition: player.expedition ?? null,
     tzOffsetMinutes: player.tzOffsetMinutes ?? null,
     badgePublic: player.badgePublic ?? true,
+    accessStale: profile.accessStale,
+    lastWeek: toLastWeekSummary(profile.lastWeek),
   };
+}
+
+/** The stored summary of the week before this one, as `/me` shows it; null when there was none. */
+function toLastWeekSummary(stored: StoredLastWeek | null): LastWeekSummary | null {
+  return stored === null
+    ? null
+    : {
+        weekKey: displayWeekKey(stored.week),
+        xp: stored.xp,
+        actsCleared: stored.acts,
+        mogul: stored.boss,
+        bossBeaten: stored.beaten,
+        merges: stored.merges,
+        reviews: stored.reviews,
+      };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -306,13 +324,14 @@ export function toLogEntry(row: StoredEventRow): LogEntry {
     ...(row.additions !== undefined ? { additions: row.additions } : {}),
     ...(row.deletions !== undefined ? { deletions: row.deletions } : {}),
     ...(row.inlineComments !== undefined ? { inlineComments: row.inlineComments } : {}),
+    ...(row.skip !== undefined ? { skip: row.skip } : {}),
     monster: row.monster,
     points: row.points,
     power: row.power,
     zone: row.zone,
     level: row.level,
     xp: row.xp,
-    skill: row.skill,
+    skill: row.skip !== undefined ? null : row.skill,
     skillXp: row.skillXp,
     supplies: row.supplies,
     breakdown: row.breakdown,

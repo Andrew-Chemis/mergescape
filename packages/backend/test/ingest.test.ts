@@ -153,9 +153,22 @@ async function expectProfilesMatch(h: Harness, expected: Expected) {
   }
 }
 
+/** The kinds of the rows that scored (a zero-XP row that only explains is not one), oldest first. */
 async function eventKinds(h: Harness, id: number): Promise<string[]> {
   const { rows } = await h.db.listEvents(id, { limit: 50 });
-  return rows.map((row) => row.kind).reverse();
+  return rows
+    .filter((row) => row.skip === undefined)
+    .map((row) => row.kind)
+    .reverse();
+}
+
+/** The zero-XP rows (reason and kind), oldest first. */
+async function zeroRows(h: Harness, id: number): Promise<{ skip: string; kind: string }[]> {
+  const { rows } = await h.db.listEvents(id, { limit: 50 });
+  return rows
+    .filter((row) => row.skip !== undefined)
+    .map((row) => ({ skip: String(row.skip), kind: row.kind }))
+    .reverse();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -608,10 +621,10 @@ describe('ingest: attribution', () => {
     // No EVT#, profile or any USER# item for the unlinked reviewer or merger.
     expect(itemsWithPrefix(h.fake, `USER#${REVIEWER_ID}`)).toHaveLength(0);
     expect(itemsWithPrefix(h.fake, `USER#${MERGER_ID}`)).toHaveLength(0);
-    // The author's profile, this week's run, the two Combat Log rows and the onboarding expedition are
-    // all there is.
+    // The author's profile, this week's run, the two Combat Log rows, the onboarding expedition and the
+    // pointer to the PR record their id is on are all there is.
     expect(itemsWithPrefix(h.fake, 'USER#').map((item) => item.PK)).toEqual(
-      new Array<string>(5).fill(`USER#${AUTHOR_ID}`),
+      new Array<string>(6).fill(`USER#${AUTHOR_ID}`),
     );
     // The PR facts and the human review record exist, because the author is a player.
     const pr = await h.db.getPR(REPO_ID, PR_NUMBER);
@@ -660,11 +673,18 @@ describe('ingest: attribution', () => {
   it('drops events from an installation the player cannot see (Requirement 2.6)', async () => {
     const h = makeIngestHarness();
     await h.signIn(AUTHOR_ID, [123]);
+    await deliver(h, fixtureDelivery('pull_request.opened'));
+    expect(h.metrics.totals.get('dropped_installation')).toBe(1);
+    expect((await h.db.getProfile(AUTHOR_ID))?.xp).toBe(0);
+    // It earns nothing, and leaves one row that says why and a flag that the connection needs a refresh.
+    expect(await eventKinds(h, AUTHOR_ID)).toEqual([]);
+    expect(await zeroRows(h, AUTHOR_ID)).toEqual([{ skip: 'no_access', kind: 'pr_opened' }]);
+    expect((await h.db.getProfile(AUTHOR_ID))?.accessStale).toBe(true);
+    // A second event on the same PR writes nothing at all: one row per reason per PR.
     h.fake.calls.length = 0;
     await deliver(h, fixtureDelivery('pull_request.opened'));
     expect(h.fake.writeCalls).toBe(0);
-    expect(h.metrics.totals.get('dropped_installation')).toBe(1);
-    expect((await h.db.getProfile(AUTHOR_ID))?.xp).toBe(0);
+    expect(await zeroRows(h, AUTHOR_ID)).toHaveLength(1);
   });
 
   it('accepts an installation on the player own account before the next sign-in', async () => {

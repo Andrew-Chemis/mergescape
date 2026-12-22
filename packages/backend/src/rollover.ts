@@ -31,6 +31,11 @@ export interface RolloverContext {
   concurrency?: number;
 }
 
+/** What one run does at most to give older PR records their expiry (`Db#backfillPrRecords`). */
+const BACKFILL_EXAMINE_PER_PLAYER = 300;
+const BACKFILL_REPAIR_PER_PLAYER = 40;
+const BACKFILL_REPAIR_PER_RUN = 400;
+
 export interface RolloverResult {
   statusCode: 200;
   /** Profiles that now have this week's run (started now, or already started). */
@@ -51,6 +56,7 @@ export async function runRollover(ctx: RolloverContext): Promise<RolloverResult>
   const concurrency = ctx.concurrency ?? 4;
   let processed = 0;
   let failed = 0;
+  let repaired = 0;
 
   const handle = async (userId: number): Promise<void> => {
     try {
@@ -60,6 +66,20 @@ export async function runRollover(ctx: RolloverContext): Promise<RolloverResult>
     } catch (error) {
       failed += 1;
       ctx.log.error('rollover.failed', { userId }, error);
+    }
+    // Temporary (Requirement 3.8): PR records from before expiry and pointers get theirs here, because most of
+    // them get no further event. Remove this, and `Db#backfillPrRecords`, once no Combat Log row from before
+    // pointers is left (90 days after that release). A failure is logged and never fails the rollover.
+    try {
+      const repair = Math.min(BACKFILL_REPAIR_PER_PLAYER, BACKFILL_REPAIR_PER_RUN - repaired);
+      if (repair > 0) {
+        repaired += await ctx.db.backfillPrRecords(userId, run.now, {
+          examine: BACKFILL_EXAMINE_PER_PLAYER,
+          repair,
+        });
+      }
+    } catch (error) {
+      ctx.log.error('rollover.backfill_failed', { userId }, error);
     }
   };
 

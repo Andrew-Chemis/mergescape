@@ -5,6 +5,7 @@
   import LegalSection from '../lib/components/LegalSection.svelte';
   import Switch from '../lib/components/Switch.svelte';
   import { clearLocalData, consent, CONSENT_KEY, pageControls } from '../lib/consent';
+  import { LAST_WEEK_KEY } from '../lib/lastweek';
   import { LEGAL_UPDATED } from '../lib/promises';
   import { REVEAL_KEY } from '../lib/reveal';
 
@@ -15,7 +16,7 @@
 
   let { from = 'landing' }: Props = $props();
 
-  /** Everything this app keeps in local storage. COOKIES.md lists the same three keys. */
+  /** Everything this app keeps in local storage. COOKIES.md lists the same four keys. */
   const STORED = [
     {
       key: TOKEN_KEY,
@@ -28,6 +29,12 @@
       key: REVEAL_KEY,
       what: 'The number of the week for which the Mogul reveal last played, for example 2026-46.',
       why: 'So that reloading the page does not replay the reveal.',
+      removed: 'Clear local data.',
+    },
+    {
+      key: LAST_WEEK_KEY,
+      what: 'The number of the last week whose summary you dismissed on Town, for example 2026-W46.',
+      why: 'So that the summary does not come back when you reload the page. The next week has its own.',
       removed: 'Clear local data.',
     },
     {
@@ -77,7 +84,7 @@
     <ul>
       <li><b>Mergescape sets no tracking cookies.</b></li>
       <li>
-        It keeps three small items in your browser's local storage on this device, and nothing else.
+        It keeps four small items in your browser's local storage on this device, and nothing else.
       </li>
       <li>
         While you sign in, the game's server sets one strictly necessary cookie on its own address
@@ -105,7 +112,7 @@
       {/each}
     </ul>
     <p class="dim">
-      All three are needed for the game to work or record a choice you made, so there is no cookie
+      All four are needed for the game to work or record a choice you made, so there is no cookie
       banner. Nothing else is written to local storage, session storage, IndexedDB or cookies by
       this page; the only cookie is the ten-minute sign-in one above, set by the server.
     </p>
@@ -115,7 +122,7 @@
     <ul>
       <li>
         <b>Settings, then Sign out</b> removes the sign-in token and reloads the page. It leaves the other
-        two items alone.
+        three items alone.
       </li>
       <li>
         <b>The button below</b> removes every item whose key starts with <code>mergescape.</code>,

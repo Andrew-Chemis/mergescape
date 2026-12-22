@@ -40,6 +40,8 @@ export function assertInstant(value: string, what: string): string {
 export const EVENT_SK_PREFIX = 'EVT#';
 export const REVIEW_SK_PREFIX = 'REVIEW#';
 export const INLINE_SK_PREFIX = 'INLINE#';
+/** Sort-key prefix of a player's pointer to a pull request record that holds their id (Requirement 13.2). */
+export const PRREF_SK_PREFIX = 'PRREF#';
 
 /** Partition-key prefix of every item a player owns. */
 export const USER_PK_PREFIX = 'USER#';
@@ -112,6 +114,24 @@ export const inlineKey = (repoId: number, number: number, reviewerId: number): K
   PK: prPk(repoId, number),
   SK: `${INLINE_SK_PREFIX}${assertId(reviewerId, 'reviewer id')}`,
 });
+
+/** The pointer in a player's partition to one pull request record; one per PR, so its key has no timestamp. */
+export const prRefKey = (userId: number, repoId: number, number: number): Key => ({
+  PK: userPk(userId),
+  SK: `${PRREF_SK_PREFIX}${assertId(repoId, 'repo id')}#${assertId(number, 'PR number')}`,
+});
+
+const PRREF_SK = /^PRREF#(\d+)#(\d+)$/;
+
+/** The repository id and PR number a pointer's sort key names; null for any other key. */
+export function prFromRefSk(sk: string): { repoId: number; number: number } | null {
+  const match = PRREF_SK.exec(sk);
+  const repoId = Number(match?.[1]);
+  const number = Number(match?.[2]);
+  return match && Number.isSafeInteger(repoId) && Number.isSafeInteger(number)
+    ? { repoId, number }
+    : null;
+}
 
 export const installKey = (installationId: number): Key => ({
   PK: `INSTALL#${assertId(installationId, 'installation id')}`,

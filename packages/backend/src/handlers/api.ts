@@ -28,7 +28,7 @@
  * | GET /feats              | yes          | bearer | every Feat with its progress                    |
  * | POST /feats/pin         | yes          | bearer | pin or unpin a Feat (at most three)             |
  * | POST /settings          | yes          | bearer | show or hide the public README badge            |
- * | GET /export             | yes          | bearer | every item under the player's USER# partition   |
+ * | GET /export             | yes          | bearer | the player's USER# items and their PR records   |
  * | POST /delete            | yes          | bearer | delete the player's data (Requirement 13.2)     |
  * | GET /badge/{login}.svg  | no           | none   | the README badge, public, cached six hours      |
  *
@@ -149,6 +149,7 @@ const EXPORT_GROUPS = [
   ['FEAT#', 'feats'],
   ['EXPEDITION#', 'expeditions'],
   ['JOB#', 'jobs'],
+  ['PRREF#', 'pullRequestRefs'],
 ] as const;
 
 type ExportGroup = (typeof EXPORT_GROUPS)[number][1];
@@ -666,7 +667,8 @@ export function createApiHandler(
   // ----- export and deletion (Requirement 13) -----
 
   /**
-   * Every item under the player's `USER#` partition, raw attribute names, grouped by kind. Gzipped when the
+   * Every item under the player's `USER#` partition, raw attribute names, grouped by kind, and the pull
+   * request records their id is on (`pullRequests`, with no other person's id). Gzipped when the
    * client accepts it (browsers do), so a long history stays under the Function URL's 6 MB response cap.
    */
   async function exportData(userId: number, event: FunctionUrlEvent): Promise<FunctionUrlResult> {
@@ -675,6 +677,7 @@ export function createApiHandler(
     if (!profile) {
       return json(404, { error: 'no_profile' });
     }
+    const pullRequests = await db.listPrExports(userId, items);
     type Item = Record<string, unknown>;
     const groups = Object.fromEntries(
       EXPORT_GROUPS.map(([, name]) => [name, [] as Item[]]),
@@ -693,6 +696,9 @@ export function createApiHandler(
       exportedAt: new Date(now()).toISOString(),
       profile,
       ...groups,
+      // The shared pull request records the player's id is on (Requirement 13.1): the facts, and only the
+      // player's own reviews and comment counts. Everyone else is "someone_else".
+      pullRequests,
       // Only present if a kind of item was added without teaching the export about it.
       ...(other.length > 0 ? { other } : {}),
     });

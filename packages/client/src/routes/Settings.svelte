@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
   import { installUrl } from '../lib/api';
+  import ConnectionNotice from '../lib/components/ConnectionNotice.svelte';
   import Frame from '../lib/components/Frame.svelte';
   import Switch from '../lib/components/Switch.svelte';
   import { consent } from '../lib/consent';
@@ -155,6 +156,10 @@
       {/if}
     </section>
 
+    {#if me.accessStale}
+      <ConnectionNotice />
+    {/if}
+
     <section class="panel" aria-labelledby="installs-heading">
       <h2 id="installs-heading">Installations</h2>
       {#if session.installations.length > 0}
@@ -201,8 +206,9 @@
       <h2 id="badge-heading">README badge</h2>
       <p>
         The badge you can put in a README shows your level, Vocation, Renown and the Feats you
-        pinned to anyone who knows your GitHub login. Turn it off and the same address shows a
-        neutral "unranked" badge, exactly as it does for a login that has never played.
+        pinned to anyone who knows your GitHub login. It is off until you turn it on. While it is
+        off, the same address shows a neutral "unranked" badge, exactly as it does for a login that
+        has never played.
       </p>
       <Switch
         id="badge-switch"
@@ -215,11 +221,11 @@
       <div id="badge-status" aria-live="polite">
         <p class="dim small">
           {#if badgePublic}
-            Your badge is public. It can take up to 6 hours to change in places that have already
-            loaded it.
+            Your badge is on, so it is public. It can take up to 6 hours to change in places that
+            have already loaded it.
           {:else}
-            Your badge is hidden. It can take up to 6 hours to change in places that have already
-            loaded it.
+            Your badge is off. Turn it on to show it. It can take up to 6 hours to change in places
+            that have already loaded it.
           {/if}
         </p>
         {#if badgeError}
@@ -284,7 +290,9 @@
       <div class="block">
         <h3>Export</h3>
         <p class="dim small">
-          A JSON file with your profile, events, weeks and everything else we hold.
+          A JSON file with your profile, your Combat Log, weeks and everything else we hold under
+          your account, and the pull request records your id is on: their facts, your own reviews
+          and comment counts, and "someone else" in place of anyone else.
         </p>
         <p class="row">
           <button type="button" class="btn" disabled={exporting} onclick={() => void exportJson()}>
@@ -308,8 +316,10 @@
         <h3>Delete everything</h3>
         {#if !confirming}
           <p class="dim small">
-            This removes your character, your Combat Log, your runs, gold, Charms and Pledges, and
-            every pull request record that only you appear in. It cannot be undone.
+            This removes your character, your Combat Log, your runs, gold, Charms and Pledges. Your
+            id comes off every pull request record: a record nobody else is on is deleted, and one
+            that others are on keeps its facts for them, without your id or your reviews. It cannot
+            be undone.
           </p>
           <p class="row">
             <button

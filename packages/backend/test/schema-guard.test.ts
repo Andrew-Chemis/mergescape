@@ -100,6 +100,7 @@ describe('every write goes through the schema guard', () => {
       EXPEDITION: ['USER#1', 'EXPEDITION#2026-11-09T12:00:00.000Z'],
       JOB: ['USER#1', 'JOB#forge'],
       FEAT: ['USER#1', 'FEAT#merge-conflict'],
+      PRREF: ['USER#1', 'PRREF#1#2'],
     };
     expect(Object.keys(samples).sort()).toEqual([...KINDS].sort());
     for (const kind of KINDS) {

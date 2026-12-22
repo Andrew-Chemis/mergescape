@@ -5,7 +5,7 @@
 import { screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { MOGUL_DISCLAIMER } from '@mergescape/shared';
-import { LEGAL_UPDATED, PROMISES } from '../lib/promises';
+import { LEGAL_UPDATED, PROMISES, RESPONSIBLE_PERSON } from '../lib/promises';
 import { forbidNetwork, renderApp, textOf } from '../test/helpers';
 import cookiesMd from '../../../../COOKIES.md?raw';
 import privacyMd from '../../../../PRIVACY.md?raw';
@@ -49,13 +49,7 @@ describe('Privacy', () => {
       'numeric GitHub id',
     );
     const never = textOf(screen.getByRole('region', { name: 'What we never store' }));
-    for (const word of [
-      'Code, diffs',
-      'comment',
-      'access token',
-      'email',
-      'private repositories',
-    ]) {
+    for (const word of ['Code, diffs', 'comment', 'access token', 'email', 'repositories']) {
       expect(never).toContain(word);
     }
     expect(textOf(screen.getByRole('region', { name: 'Cookies and other parties' }))).toContain(
@@ -193,6 +187,38 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
     }
   });
 
+  it('name the responsible person from one constant, with no postal address', async () => {
+    await renderApp({ hash: '#/privacy' });
+    expect(RESPONSIBLE_PERSON).toBe('Andrew Chemis, Washington State, United States');
+    expect(textOf(screen.getByRole('region', { name: 'Who is responsible' }))).toContain(
+      RESPONSIBLE_PERSON,
+    );
+    expect(privacyMd).toContain(RESPONSIBLE_PERSON);
+  });
+
+  it('give the legal reasons, the place of processing and the right to complain', async () => {
+    await renderApp({ hash: '#/privacy' });
+    const page = pageText();
+    for (const fact of [
+      'Performing the service you asked for',
+      'Legitimate interest',
+      'processed in the United States',
+      'standard data processing terms',
+      'data protection authority',
+      '365 days',
+      'off until you turn it on',
+      'at the very moment you deleted',
+    ]) {
+      expect(page.toLowerCase(), `page: ${fact}`).toContain(fact.toLowerCase());
+      expect(privacyMd.toLowerCase(), `PRIVACY.md: ${fact}`).toContain(fact.toLowerCase());
+    }
+    // The old claims are gone from both: no live fetch of repository names, no deletion by "only yours".
+    expect(page).not.toMatch(/fetched from GitHub live/i);
+    expect(privacyMd).not.toMatch(/fetched from GitHub live/i);
+    expect(page.toLowerCase()).not.toContain('lawyer');
+    expect(privacyMd.toLowerCase()).not.toContain('reviewed by a lawyer');
+  });
+
   it('both date the Future analytics section', async () => {
     await renderApp({ hash: '#/privacy' });
     expect(pageText()).toContain('Stated on 9 November 2026');
@@ -238,7 +264,7 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
     expect(privacyMd).toContain('There is one narrow exception');
   });
 
-  it('Terms and TERMS.md agree on the age, the as-is terms, the satire line and the placeholder', async () => {
+  it('Terms and TERMS.md agree on the age, the as-is terms, the satire line and the governing law', async () => {
     await renderApp({ hash: '#/terms' });
     const page = pageText();
     for (const fact of [
@@ -249,20 +275,28 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
       'Export',
       'not a performance',
       'There is no manager view',
+      'laws of the State of Washington',
+      'state and federal courts',
+      'mandatory consumer rights',
     ]) {
       const wanted = fact.toLowerCase();
       expect(page.toLowerCase(), `page: ${fact}`).toContain(wanted);
       expect(termsMd.toLowerCase(), `TERMS.md: ${fact}`).toContain(wanted);
     }
-    // The governing law is left for the maintainer in both places: filled in together or not at all.
-    const placeholder = /\[governing law/i;
-    expect(placeholder.test(page)).toBe(placeholder.test(termsMd));
+    // No placeholder is left to fill in, in either place.
+    expect(page).not.toMatch(/\[governing law|to be filled in/i);
+    expect(termsMd).not.toMatch(/\[governing law|to be filled in/i);
   });
 
   it('Cookies and COOKIES.md list the same keys and say that no cookies are set', async () => {
     await renderApp({ hash: '#/cookies' });
     const page = pageText();
-    for (const key of ['mergescape.token', 'mergescape.mogulSeen', 'mergescape.consent']) {
+    for (const key of [
+      'mergescape.token',
+      'mergescape.mogulSeen',
+      'mergescape.lastWeekSeen',
+      'mergescape.consent',
+    ]) {
       expect(page, key).toContain(key);
       expect(cookiesMd, key).toContain(key);
     }

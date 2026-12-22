@@ -8,7 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { MeResponse } from '../src/api-types';
 import { BADGE_CACHE_CONTROL, BADGE_CONTENT_TYPE } from '../src/badge';
-import { Db } from '../src/db';
+import { DELETED_ACTOR_ID, Db } from '../src/db';
 import type { DocClient } from '../src/db';
 import { MAX_EXPORT_BYTES } from '../src/handlers/api';
 import type { FunctionUrlEvent, FunctionUrlResult } from '../src/http';
@@ -336,6 +336,8 @@ describe('GET /export', () => {
       'feats',
       'expeditions',
       'jobs',
+      'pullRequestRefs',
+      'pullRequests',
     ]);
     expect(body.exportedAt).toBe(new Date(game.clock.now).toISOString());
 
@@ -350,9 +352,9 @@ describe('GET /export', () => {
     expect(typeof profile.xp_smithing).toBe('number');
 
     const stored = itemsWithPrefix(game.fake, `USER#${AUTHOR_ID}`);
-    // The profile, four Combat Log rows, the week, the onboarding expedition and the Feat the author's
-    // second merge in the same minute unlocked.
-    expect(stored.length).toBe(8);
+    // The profile, four Combat Log rows, the week, the onboarding expedition, the Feat the author's
+    // second merge in the same minute unlocked, and a pointer to each of the two PR records.
+    expect(stored.length).toBe(10);
     const exported = [
       body.profile as Record<string, unknown>,
       ...(body.events as Record<string, unknown>[]),
@@ -360,6 +362,7 @@ describe('GET /export', () => {
       ...(body.feats as Record<string, unknown>[]),
       ...(body.expeditions as Record<string, unknown>[]),
       ...(body.jobs as Record<string, unknown>[]),
+      ...(body.pullRequestRefs as Record<string, unknown>[]),
     ];
     expect(keysOf(exported)).toEqual(keysOf(stored));
     expect((body.events as unknown[]).length).toBeGreaterThanOrEqual(4);
@@ -395,8 +398,14 @@ describe('GET /export', () => {
     expect(paged.events.map((event) => event.SK)).toEqual(
       [...paged.events.map((event) => event.SK)].sort(),
     );
-    const queries = game.fake.calls.slice(before).filter((call) => call.operation === 'Query');
-    expect(queries.length).toBe(5); // eight items, two to a page, and the empty page after a full last one
+    const queries = game.fake.calls
+      .slice(before)
+      .filter(
+        (call) =>
+          call.operation === 'Query' &&
+          String((call.input.ExpressionAttributeValues as Input)[':pk']).startsWith('USER#'),
+      );
+    expect(queries.length).toBe(6); // ten items, two to a page, and the empty page after a full last one
   });
 
   it('gzips the body for a client that accepts it, and the bytes decode to the same document', async () => {
@@ -594,7 +603,7 @@ describe('POST /delete', () => {
     ).toBe(204);
 
     const calls = game.fake.calls.slice(before);
-    const allowed: readonly FakeOperation[] = ['GetItem', 'Query', 'BatchWriteItem'];
+    const allowed: readonly FakeOperation[] = ['GetItem', 'Query', 'UpdateItem', 'BatchWriteItem'];
     expect(
       calls.every((call) => allowed.includes(call.operation) && API_ROLE.includes(call.operation)),
     ).toBe(true);
@@ -745,7 +754,12 @@ describe('POST /delete', () => {
     expect(fresh).toMatchObject({ login: 'Octo-Cat', xp: 0, renown: 0, kills: {} });
     expect(fresh.createdAt).not.toBe(old.createdAt);
     expect(((await game.get('/log')).body as { entries: unknown[] }).entries).toEqual([]);
-    // The badge is for the new account now.
+    // The new account starts with its badge off (Requirement 11.4): it reads as unranked until they turn it on.
+    expect((await request(game, { path: '/badge/octo-cat.svg', origin: null })).body).toContain(
+      'unranked',
+    );
+    expect(fresh.badgePublic).toBe(false);
+    await game.post('/settings', { requestId: 'settings-on-00001', badgePublic: true });
     const badge = await request(game, { path: '/badge/octo-cat.svg', origin: null });
     expect(badge.body).toContain('Lv 1 Journeyman &#183; Renown 0');
     auditSchema(game.fake);
@@ -800,11 +814,11 @@ describe('Db#deleteUser: PR records', () => {
     await put(fake, review(1, ME, 'r1'));
     await put(fake, inline(1, ME));
     const report = await db.deleteUser(ME);
-    expect(report).toEqual({ userItems: 2, prItems: 3 });
+    expect(report).toEqual({ userItems: 2, prItems: 3, prScrubbed: 0 });
     expect(fake.size).toBe(0);
   });
 
-  it('keeps a PR that has another author, merger, reviewer or inline commenter', async () => {
+  it('keeps a PR that has another author, merger, reviewer or inline commenter, minus the player', async () => {
     const { fake, db } = makeDb();
     await logRows(fake, [1, 2, 3, 4]);
     await put(fake, meta(1, 99)); // somebody else wrote it
@@ -815,17 +829,26 @@ describe('Db#deleteUser: PR records', () => {
     await put(fake, meta(4, ME));
     await put(fake, inline(4, 99)); // somebody else commented inline
     const report = await db.deleteUser(ME);
-    expect(report.prItems).toBe(0);
+    expect(report).toMatchObject({ prItems: 0, prScrubbed: 4 });
+    // The shared facts stay for the others; the player's reviews go and their id is replaced.
     expect(keysOf(fake.snapshot())).toEqual(
       [
         'PR#7#1 | META',
-        'PR#7#1 | REVIEW#2026-11-09T12:00:00Z#41#r1',
         'PR#7#2 | META',
         'PR#7#3 | META',
         'PR#7#3 | REVIEW#2026-11-09T12:00:00Z#99#r3',
         'PR#7#4 | META',
         'PR#7#4 | INLINE#99',
       ].sort(),
+    );
+    const stored = (pk: string) =>
+      fake.snapshot().find((item) => item.PK === pk && item.SK === 'META');
+    expect(stored('PR#7#1')?.author_id).toBe(99);
+    expect(stored('PR#7#2')).toMatchObject({ author_id: DELETED_ACTOR_ID, merged_by_id: 99 });
+    expect(stored('PR#7#3')?.author_id).toBe(DELETED_ACTOR_ID);
+    expect(stored('PR#7#4')?.author_id).toBe(DELETED_ACTOR_ID);
+    expect(JSON.stringify(fake.snapshot())).not.toMatch(
+      /"(author_id|merged_by_id|reviewer_id)":41\b/,
     );
   });
 

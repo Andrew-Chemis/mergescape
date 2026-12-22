@@ -162,8 +162,31 @@ export interface MeResponse {
   /** The latest expedition, collected or not; null before the first. */
   expedition: ExpeditionState | null;
   tzOffsetMinutes: number | null;
-  /** May the public README badge show this player? True until they turn it off in Settings. */
+  /** May the public README badge show this player? Off for a new profile until they turn it on in Settings. */
   badgePublic: boolean;
+  /**
+   * True when an event of the player was dropped because the installation is not in their list, until they
+   * next sign in (which reads the list again). Town and Settings show a notice for it.
+   */
+  accessStale: boolean;
+  /** The week before this one; null when there was none. */
+  lastWeek: LastWeekSummary | null;
+}
+
+/** What `GET /me` says about the week that has just closed. */
+export interface LastWeekSummary {
+  /** ISO week, `2026-W46`. */
+  weekKey: string;
+  /** XP the week earned. */
+  xp: number;
+  /** Acts cleared, 0 to 3. */
+  actsCleared: number;
+  /** The week's Boss, and whether it was beaten. */
+  mogul: MogulId;
+  bossBeaten: boolean;
+  /** Merged pull requests and scored reviews of the week. */
+  merges: number;
+  reviews: number;
 }
 
 /** Every mutation answers with the whole new profile and run, so the client never re-fetches. */
@@ -181,6 +204,13 @@ export type LogEventKind =
   | 'verified_kill'
   | 'riposte_credit'
   | 'weekly_streak';
+
+/**
+ * Why a Combat Log row earned nothing: a scorer skip reason worth telling a player about, or `no_access`
+ * when the event was dropped because the installation is not in their list. Such a row has no XP and no
+ * breakdown, and it counts toward nothing.
+ */
+export type ZeroReason = 'draft' | 'cap' | 'own_pr' | 'no_access';
 
 /** What the scorer returned for the event, stored with the row so the log never re-computes. */
 export type LogScore = Pick<
@@ -212,6 +242,8 @@ export interface LogEntry extends LogScore {
   deletions?: number;
   /** Inline comments the reviewer left on the PR, for review rows. */
   inlineComments?: number;
+  /** Present on a row that earned nothing: why. Absent on every row that scored. */
+  skip?: ZeroReason;
   /** Bestiary id; null for rows with no monster (the weekly streak). */
   monster: MonsterId | null;
 }

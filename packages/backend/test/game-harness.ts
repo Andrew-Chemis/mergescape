@@ -5,6 +5,7 @@
 import { Db } from '../src/db';
 import type { DocClient } from '../src/db';
 import { createApiHandler } from '../src/handlers/api';
+import { profileKey } from '../src/keys';
 import { createIngestHandler } from '../src/handlers/ingest';
 import type { FunctionUrlEvent, FunctionUrlResult } from '../src/http';
 import { signSessionToken } from '../src/jwt';
@@ -63,7 +64,11 @@ export interface Game {
    * Run before each call the api Lambda's client sends (the rollover included): a test sets it to inject a
    * competing write or a failure at one exact point, then usually clears it.
    */
-  intercept: { api?: (input: CommandInput) => Promise<void> | void };
+  intercept: {
+    api?: (input: CommandInput) => Promise<void> | void;
+    /** The same for the ingest Lambda's client. */
+    ingest?: (input: CommandInput) => Promise<void> | void;
+  };
   /** The api's view of the table (the Lambda that also runs the rollover). */
   db: Db;
   clock: { now: number };
@@ -72,7 +77,13 @@ export interface Game {
   seeds: number[];
   /** The seed every expedition and Forge order started from now on is rolled from. */
   roll: { seed: number };
-  signIn(id: number, installations?: number[], login?: string): Promise<void>;
+  /** Sign a player in. Their badge is public unless `badgePublic` is false: a new profile's own default is private. */
+  signIn(
+    id: number,
+    installations?: number[],
+    login?: string,
+    badgePublic?: boolean,
+  ): Promise<void>;
   /** Deliver a signed webhook, then move the clock on one minute. */
   deliver(event: FunctionUrlEvent): Promise<FunctionUrlResult>;
   /** The api handler itself, for requests the `get` and `post` helpers cannot make. */
@@ -86,18 +97,22 @@ export interface Game {
 
 export function makeGame(): Game {
   const fake = new FakeDynamo({ tableName: TABLE_NAME });
-  const ingestDb = new Db(fake.forRole('ingest', INGEST_ROLE) as unknown as DocClient, TABLE_NAME);
   const intercept: Game['intercept'] = {};
-  const apiClient = fake.forRole('api', API_ROLE);
-  const db = new Db(
-    {
-      send: async (command: unknown) => {
-        await intercept.api?.((command as { input: CommandInput }).input);
-        return apiClient.send(command);
-      },
-    } as unknown as DocClient,
-    TABLE_NAME,
-  );
+  /** A role's client that runs its hook first. The hook sits above the table, so it works on the emulator too. */
+  const dbFor = (name: keyof Game['intercept'], role: Parameters<FakeDynamo['forRole']>[1]): Db => {
+    const client = fake.forRole(name, role);
+    return new Db(
+      {
+        send: async (command: unknown) => {
+          await intercept[name]?.((command as { input: CommandInput }).input);
+          return client.send(command);
+        },
+      } as unknown as DocClient,
+      TABLE_NAME,
+    );
+  };
+  const ingestDb = dbFor('ingest', INGEST_ROLE);
+  const db = dbFor('api', API_ROLE);
   const logs: string[] = [];
   const log: Logger = {
     error(event, context, error) {
@@ -172,8 +187,17 @@ export function makeGame(): Game {
     roll,
     api,
     token: (userId = AUTHOR_ID) => signSessionToken(JWT_KEY, userId, clock.now),
-    async signIn(id, installations = [INSTALLATION_ID], login = `player-${id}`) {
+    async signIn(
+      id,
+      installations = [INSTALLATION_ID],
+      login = `player-${id}`,
+      badgePublic = true,
+    ) {
       await db.upsertProfileOnLogin({ id, login, installations, nowMs: START - DAY });
+      if (badgePublic) {
+        // The tests that are not about the default want a visible badge, as every profile had before.
+        await db.update('PROFILE', profileKey(id), { set: { badge_public: true } });
+      }
     },
     async deliver(event) {
       const result = await ingest(event);

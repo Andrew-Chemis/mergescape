@@ -66,9 +66,15 @@ async function reviewerHarness(): Promise<Harness> {
 
 async function outcome(h: Harness) {
   const profile = await h.db.getProfile(REVIEWER_ID, true);
-  const { rows } = await h.db.listEvents(REVIEWER_ID, { limit: 100 });
+  const all = await h.db.listEvents(REVIEWER_ID, { limit: 100 });
   const week = await h.db.getWeekItem(REVIEWER_ID, '2026-46');
-  return { profile, rows, week };
+  // `rows` are the scored ones; the zero-XP rows that only explain a silence are `zero`.
+  return {
+    profile,
+    rows: all.rows.filter((row) => row.skip === undefined),
+    zero: all.rows.filter((row) => row.skip !== undefined),
+    week,
+  };
 }
 
 /** The delivery fails at the ledger write: its place under the cap is taken, nothing else is written. */
@@ -108,6 +114,8 @@ describe('a burst of inline comments on one PR', () => {
 
       const got = await outcome(h);
       expect(got.rows).toHaveLength(10);
+      // The twenty comments past the cap leave one row between them, not twenty.
+      expect(got.zero.map((row) => row.skip)).toEqual(['cap']);
       expect(ascending(got.rows.map((row) => row.inlineComments))).toEqual([
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
       ]);

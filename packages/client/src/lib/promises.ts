@@ -15,3 +15,10 @@ export const PROMISES: readonly string[] = [
 
 /** When the Privacy, Terms and Cookies text last changed. */
 export const LEGAL_UPDATED = '22 December 2026';
+
+/**
+ * Who is responsible for the service and for the data in it: an individual, named here once. The Privacy
+ * page shows this text and PRIVACY.md repeats it word for word (Legal.test.ts checks), so a change here
+ * is a change to both. There is no postal address.
+ */
+export const RESPONSIBLE_PERSON = 'Andrew Chemis, Washington State, United States';

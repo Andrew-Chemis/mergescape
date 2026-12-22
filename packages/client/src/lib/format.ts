@@ -1,7 +1,7 @@
 /** Formatting helpers. Locale is fixed to en-US so numbers read the same everywhere (and in tests). */
 import { MINUTE_MS, SKILL_LABELS, SKILLS, SUPPLY_KINDS } from '@mergescape/shared';
 import type { MaterialKind, Supplies } from '@mergescape/shared';
-import type { LogEntry } from './types';
+import type { LogEntry, ZeroReason } from './types';
 import { MONSTER_NAMES } from './names';
 
 const SECOND_MS = 1000;
@@ -95,6 +95,23 @@ export function summarize(entry: LogEntry): string {
       return 'Weekly streak';
   }
 }
+
+/**
+ * True for a row that scored. A zero-XP row only explains why an event earned nothing; it is left out of
+ * every count, streak, kill, run total, ticker and level (Requirement 2.6).
+ */
+export function isScored(entry: LogEntry): boolean {
+  return entry.skip === undefined;
+}
+
+/** One plain sentence per reason a row earned nothing. */
+export const ZERO_REASON_TEXT: Readonly<Record<ZeroReason, string>> = {
+  draft: 'Draft pull requests earn once they are marked ready for review.',
+  cap: 'You reached a limit, on pull requests opened in a day or on reviews and comments on one pull request, so this earned nothing.',
+  own_pr: 'Reviewing or commenting on your own pull request does not earn.',
+  no_access:
+    'This was not counted because the game could not see your access to this repository. If you have access now, signing in again fixes it.',
+};
 
 /** Monster name for a row, or the fallback for rows without one. */
 export function monsterLabel(entry: LogEntry): string {

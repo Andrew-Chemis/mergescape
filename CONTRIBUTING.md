@@ -108,7 +108,7 @@ Any metric built on pull-request counts can nudge people toward tiny pull reques
 
 These come from the requirements and are checked in review (the pull request template repeats them):
 
-1. **Never persist a field outside [Requirement 3.1 and 3.2](.kiro/specs/mergescape/requirements.md).** Counts, ids and timestamps only: no titles, bodies, comment text, file paths, diffs or private repository names. The backend has a runtime allow-list (`packages/backend/src/schema.ts`) and a test that fails on any new attribute. If you think a new field is needed, open an issue; do not edit the allow-list in a feature pull request.
+1. **Never persist a field outside [Requirement 3.1, 3.2 and 3.7](.kiro/specs/mergescape/requirements.md).** Counts, ids and timestamps only: no titles, bodies, comment text, file paths, diffs or private repository names. The backend has a runtime allow-list (`packages/backend/src/schema.ts`) and a test that fails on any new attribute. If you think a new field is needed, open an issue; do not edit the allow-list in a feature pull request.
 2. **Never log a webhook payload.** Log errors only, and refer to people by numeric id.
 3. **No new trackers, analytics, ads or third-party requests.** The client's CSP allows only its own origin, the API origin and Google Fonts. Anything that changes that is a design discussion and has to be written down in [`PRIVACY.md`](PRIVACY.md) first.
 4. **No real names in fixtures, tests, Charms, Moguls or copy.** Use invented names, and numeric ids that are obviously fake. The Moguls are fictional caricatures with no real names, photos, logos or company references. "Former owners" of Reclaimed gear come from a curated list, never from real GitHub logins.

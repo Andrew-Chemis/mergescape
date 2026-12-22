@@ -17,7 +17,8 @@ export type ItemKind =
   | 'WEEK'
   | 'EXPEDITION'
   | 'JOB'
-  | 'FEAT';
+  | 'FEAT'
+  | 'PRREF';
 
 /** Attributes every item has. */
 export const KEY_ATTRIBUTES = ['PK', 'SK'] as const;
@@ -99,6 +100,12 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     'applied_requests',
     'credited',
     'acts_paid',
+    // True from the moment an event of the player was dropped because the installation is not in their list
+    // until they next sign in (which re-reads the list). Only a flag: the client shows a notice for it.
+    'access_stale',
+    // A summary of the week before the current one, written once at the rollover: counts and ids of the
+    // week item (XP, acts cleared, the Boss and whether it fell, merges and reviews). It spares `/me` a read.
+    'last_week',
   ],
   // USER#<id> / EVT#<ts>#<delivery>: one Combat Log row. Numbers and scorer-generated labels only.
   EVENT: [
@@ -122,6 +129,9 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     'additions',
     'deletions',
     'inline_comments',
+    // Why a row earned nothing (a scorer skip reason, or `no_access`): such a row has no XP and only
+    // explains the silence. Absent on every row that scored.
+    'skip',
     'ttl',
   ],
   // PR#<repo>#<n> / META: exactly Requirement 3.1.
@@ -147,6 +157,12 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     // Delivery ids that have added to the two counters above (a string set), so a delivery that is processed
     // again does not add twice. Bookkeeping, not a fact about the PR.
     'counted',
+    // Epoch seconds after which DynamoDB may remove the record: 365 days after the last event on the PR
+    // (plus 30 days of slack, so a refresh is a write at most once a month; db.ts has the rule).
+    'ttl',
+    // The ids of the signed-in players who have a pointer (`PRREF#`) to this record, a number set. It is
+    // what lets an event know a pointer exists without reading or writing one per event.
+    'ref_ids',
   ],
   // PR#<repo>#<n> / REVIEW#<time>#<reviewer>#<delivery> and INLINE#<reviewer>: exactly Requirement 3.2.
   REVIEW: [
@@ -163,6 +179,8 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
     // change requests) and comment-only reviews.
     'counted_decisions',
     'counted_comments',
+    // As on the PR item: the record leaves with the PR, 365 days after its last event.
+    'ttl',
   ],
   // INSTALL#<id> / META. `ttl` tombstones a deleted installation (the ingest role cannot DeleteItem).
   INSTALL: ['account_id', 'repo_ids', 'suspended', 'ttl'],
@@ -230,6 +248,10 @@ export const ALLOWED_ATTRIBUTES: Readonly<Record<ItemKind, readonly string[]>> =
   // USER#<id> / FEAT#<feat_id>: written once when the Feat unlocks, recording the event that unlocked it
   // (a delivery id, or the id of the expedition, Boss clear or rollover that did) so it can be audited.
   FEAT: ['unlocked_at', 'delivery_id'],
+  // USER#<id> / PRREF#<repo>#<n>: the player's pointer to a pull request record their id is on, so a deletion
+  // finds it after the Combat Log rows are gone. `noted` holds the reasons a zero-XP Combat Log row has been
+  // written for on this PR (so there is at most one row per reason per PR); `ttl` is as on the PR item.
+  PRREF: ['repo_id', 'pr_number', 'noted', 'ttl'],
 };
 
 export class SchemaViolationError extends Error {
@@ -281,6 +303,9 @@ export function classifyItem(pk: string, sk: string): ItemKind | null {
     }
     if (sk.startsWith('JOB#')) {
       return 'JOB';
+    }
+    if (sk.startsWith('PRREF#')) {
+      return 'PRREF';
     }
     return sk.startsWith('FEAT#') ? 'FEAT' : null;
   }

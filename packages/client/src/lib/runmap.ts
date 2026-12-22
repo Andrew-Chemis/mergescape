@@ -8,6 +8,7 @@
  */
 import { ACT_IDS, actAfter, DAY_MS, isMogulId, WEEK_MS, weekKeyStartMs } from '@mergescape/shared';
 import type { ActId, MogulId, MonsterId } from '@mergescape/shared';
+import { isScored } from './format';
 import type { LogEntry } from './types';
 
 /** The four elites of the Bestiary (design.md 7.1); the Moguls are bosses. */
@@ -85,7 +86,8 @@ export function weekKills(
   const inWeek = entries
     .filter((entry) => {
       const at = Date.parse(entry.at);
-      return entry.kind !== 'weekly_streak' && at >= start && at < end;
+      // A zero-XP row only explains a silence: it is no kill and no part of the week's work.
+      return entry.kind !== 'weekly_streak' && isScored(entry) && at >= start && at < end;
     })
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 

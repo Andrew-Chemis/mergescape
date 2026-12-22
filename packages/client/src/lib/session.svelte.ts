@@ -13,9 +13,10 @@
  * and `GET /forge`) are rebuilt from that profile, so a screen never shows a stale cost or a timer that
  * has not started. The `feats` slice is re-read after a collect that unlocked something.
  *
- * Polling: while the tab is visible the first log page and the profile are re-read every `pollMs`, and
- * once more whenever the tab becomes visible again. That is how a real merge shows up within seconds
- * without a websocket; the interval is the one knob to turn if request volume ever matters. A burst of
+ * Polling: while the tab is visible the first log page and the profile are re-read every `pollMs` (15 s,
+ * docs/decisions.md has the read units), not at all while it is hidden, and once more at once when it
+ * becomes visible again (at most one read per `MIN_REFRESH_GAP_MS`). That is how a real merge shows up
+ * within seconds without a websocket; the interval is the one knob to turn if request volume ever matters. A burst of
  * more rows than one page holds is followed page by page, so the list never has a hole in it.
  *
  * A write that died on the network is replayed with the same request id when the player tries the very
@@ -28,6 +29,7 @@ import { ApiError } from './api';
 import { expeditionStatusOf, expeditionViewFrom, forgeViewFrom } from './depth';
 import { describeError } from './errors';
 import type { ActionResult } from './errors';
+import { isScored } from './format';
 import { unseenEntries } from './log';
 import type {
   Api,
@@ -84,7 +86,7 @@ export interface LevelUp {
 }
 
 export interface SessionOptions {
-  /** Poll interval in ms while the tab is visible. 0 turns polling off. Default 30,000. */
+  /** Poll interval in ms while the tab is visible. 0 turns polling off. Default 15,000. */
   pollMs?: number;
   /**
    * Called when the stored token can no longer be used and should be forgotten: the api rejected it (HTTP
@@ -93,7 +95,10 @@ export interface SessionOptions {
   onUnauthorized?: () => void;
 }
 
-export const DEFAULT_POLL_MS = 30_000;
+export const DEFAULT_POLL_MS = 15_000;
+
+/** The shortest time between two reads of the poll, so flipping between tabs cannot make a burst of them. */
+export const MIN_REFRESH_GAP_MS = 5_000;
 
 /**
  * How long after a write died on the network the player's repeat of it still reuses its request id. The
@@ -212,9 +217,9 @@ export class Session {
     this.#options = options;
   }
 
-  /** The most recent scored row, for Town's last-kill panel. */
+  /** The most recent scored row, for Town's last-kill panel (a zero-XP row is not a kill). */
   get lastEntry(): LogEntry | null {
-    return this.entries[0] ?? null;
+    return this.entries.find(isScored) ?? null;
   }
 
   async load(): Promise<void> {
@@ -266,6 +271,8 @@ export class Session {
         this.#quiet(error);
       }
       const arrived = burst ? unseenEntries(this.entries, burst.rows) : [];
+      // What scored: the ticker, the level-up flash and the Feat list follow it, not the rows that only explain.
+      const scoredArrived = arrived.filter(isScored);
       // A write that started or finished while this read was in the air has newer state than it.
       const stale = epoch !== this.#epoch || this.#writes > 0;
       const before = this.me ? levelFor(this.me.xp) : levelFor(me.xp);
@@ -300,10 +307,12 @@ export class Session {
         } else {
           this.entries = [...arrived, ...this.entries];
         }
-        this.fresh = arrived[0] ?? null;
-        // A scored event is when a Feat can unlock: read the list again if anyone is looking at it.
-        if (this.feats !== null) {
-          void this.loadFeats();
+        if (scoredArrived[0]) {
+          this.fresh = scoredArrived[0];
+          // A scored event is when a Feat can unlock: read the list again if anyone is looking at it.
+          if (this.feats !== null) {
+            void this.loadFeats();
+          }
         }
       }
       const after = stale ? before : levelFor(me.xp);
@@ -312,7 +321,7 @@ export class Session {
           id: ++this.#levelUpCount,
           level: after,
           from: before,
-          skill: arrived[0]?.skill ?? null,
+          skill: scoredArrived[0]?.skill ?? null,
           newTier:
             gearTierFor(after).tier !== gearTierFor(before).tier ? gearTierFor(after).tier : null,
         };
@@ -845,16 +854,38 @@ export class Session {
     if (pollMs <= 0 || typeof document === 'undefined') {
       return () => {};
     }
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let lastAt = Number.NEGATIVE_INFINITY;
+    const minGap = Math.min(MIN_REFRESH_GAP_MS, pollMs);
     const tick = () => {
-      if (document.visibilityState === 'visible') {
+      // The interval and a tab coming back can land close together: one read serves both.
+      if (document.visibilityState === 'visible' && Date.now() - lastAt >= minGap) {
+        lastAt = Date.now();
         void this.refresh();
       }
     };
-    const timer = setInterval(tick, pollMs);
-    document.addEventListener('visibilitychange', tick);
-    return () => {
+    const stop = () => {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', tick);
+      timer = undefined;
+    };
+    // Nothing is polled while the tab is hidden; it reads at once when it is shown again.
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (timer === undefined) {
+          timer = setInterval(tick, pollMs);
+        }
+        tick();
+      } else {
+        stop();
+      }
+    };
+    if (document.visibilityState === 'visible') {
+      timer = setInterval(tick, pollMs);
+    }
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }
 

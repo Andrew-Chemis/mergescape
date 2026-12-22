@@ -32,7 +32,7 @@ import type {
   PackOptionsResponse,
 } from '../src/api-types';
 import { COIN_GLYPH, FEAT_GLYPHS } from '../src/badge';
-import { featKey } from '../src/keys';
+import { featKey, profileKey } from '../src/keys';
 import { applyFeats, settleWorld } from '../src/feat-flow';
 import { processDelivery } from '../src/ingest';
 import { createRecordingMetrics } from '../src/metrics';
@@ -1513,13 +1513,28 @@ describe('POST /settings (the public badge, Requirement 11.4)', () => {
     expect(await badgeOf(g)).toBe(ranked);
   });
 
-  it('is private by the badge route alone: a player with no setting stored is public', async () => {
-    const g = await newcomer();
-    const [profile] = itemsWithPrefix(g.fake, `USER#${AUTHOR_ID}`).filter(
+  it('starts a new profile private, and a profile with no setting stored stays public', async () => {
+    const fresh = makeGame();
+    await fresh.signIn(AUTHOR_ID, undefined, undefined, false);
+    expect((await me(fresh)).badgePublic).toBe(false);
+    expect(await badgeOf(fresh)).toContain('unranked');
+
+    // A profile from before the default changed has no `badge_public`: it means public, and signing in
+    // again does not turn it into a private one.
+    const older = await newcomer();
+    await older.db.update('PROFILE', profileKey(AUTHOR_ID), { remove: ['badge_public'] });
+    await older.db.upsertProfileOnLogin({
+      id: AUTHOR_ID,
+      login: 'player-1001001',
+      installations: [],
+      nowMs: older.clock.now,
+    });
+    const [profile] = itemsWithPrefix(older.fake, `USER#${AUTHOR_ID}`).filter(
       (item) => item.SK === 'PROFILE',
     );
     expect(profile && 'badge_public' in profile).toBe(false);
-    expect(await badgeOf(g)).not.toContain('unranked');
+    expect((await me(older)).badgePublic).toBe(true);
+    expect(await badgeOf(older)).not.toContain('unranked');
   });
 });
 

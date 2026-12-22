@@ -41,7 +41,7 @@ import type {
   RunState,
   WeeklyStreakEvent,
 } from '@mergescape/shared';
-import type { Db, EventRow, ProfileItem, ProfilePatch, WeekItem } from './db';
+import type { Db, EventRow, ProfileItem, ProfilePatch, StoredLastWeek, WeekItem } from './db';
 import { applyFeats, writeFeats } from './feat-flow';
 import { AGAIN, DEFAULT_BUDGET, RETRY, versionedWrite, withVersionRetry } from './optimistic';
 import type { RetryClock } from './optimistic';
@@ -143,8 +143,21 @@ export function planRollover(
   const unlocked: FeatUnlock[] = [];
   let workHistory = [...profile.workHistory];
   let streakRow: EventRow | null = null;
+  let lastWeek: StoredLastWeek | null = null;
   if (profile.runWeek !== null) {
     const gap = Math.max(1, weeksBetween(profile.runWeek, weekKey));
+    // `/me` summarises the week that has just closed; after a longer gap there is none worth a panel.
+    if (previous !== null && gap === 1) {
+      lastWeek = {
+        week: previous.run.weekKey,
+        xp: previous.run.weeklyXp,
+        acts: previous.run.clearedActs.length,
+        boss: previous.run.mogul,
+        beaten: previous.run.clearedActs.includes('boss'),
+        merges: previous.merges,
+        reviews: previous.reviews,
+      };
+    }
     workHistory = [
       ...workHistory,
       previous?.run.weeklyWork ?? 0,
@@ -218,6 +231,7 @@ export function planRollover(
       workHistory,
       // The Act clears paid belong to the week that is over.
       actsPaid: null,
+      lastWeek,
     },
   };
 }

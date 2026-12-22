@@ -65,7 +65,8 @@ describe('Settings: the README badge (Requirement 11.4)', () => {
     const text = textOf(panel);
     expect(text).toContain('level, Vocation, Renown and the Feats you pinned');
     expect(text).toContain('neutral "unranked" badge');
-    expect(text).toContain('Your badge is public.');
+    expect(text).toContain('It is off until you turn it on.');
+    expect(text).toContain('Your badge is on, so it is public.');
     expect(text).toContain('up to 6 hours');
   });
 
@@ -79,7 +80,7 @@ describe('Settings: the README badge (Requirement 11.4)', () => {
     expect((settingsCall.mock.calls[0] as unknown as [boolean])[0]).toBe(false);
     expect(badgeSwitch().checked).toBe(false);
     expect(textOf(screen.getByRole('region', { name: 'README badge' }))).toContain(
-      'Your badge is hidden.',
+      'Your badge is off.',
     );
     await fireEvent.click(badgeSwitch());
     await waitFor(() => expect(session.me?.badgePublic).toBe(true));
