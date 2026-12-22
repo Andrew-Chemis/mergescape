@@ -47,9 +47,16 @@ function run(command, args) {
 const aws = (args) => run('aws', [...args, '--region', REGION, '--output', 'json']);
 
 function putSecret(name, value, overwrite) {
-  const directory = mkdtempSync(join(existsSync('/dev/shm') ? '/dev/shm' : tmpdir(), 'mergescape-'));
+  const directory = mkdtempSync(
+    join(existsSync('/dev/shm') ? '/dev/shm' : tmpdir(), 'mergescape-'),
+  );
   const file = join(directory, 'parameter.json');
-  const input = { Name: `${PREFIX}/${name}`, Type: 'SecureString', Value: value, Overwrite: overwrite };
+  const input = {
+    Name: `${PREFIX}/${name}`,
+    Type: 'SecureString',
+    Value: value,
+    Overwrite: overwrite,
+  };
   try {
     writeFileSync(file, JSON.stringify(input), { mode: 0o600 });
     aws(['ssm', 'put-parameter', '--cli-input-json', `file://${file}`]);
