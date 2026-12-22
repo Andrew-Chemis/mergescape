@@ -81,14 +81,22 @@ button{font:inherit;font-weight:600;padding:.7rem 1.2rem;border:0;border-radius:
 a{color:#e0a83a}</style><h1>${title}</h1>${body}</html>`;
 }
 
+// With a handler, Ctrl+C during an AWS call lets putSecret remove its file before the process ends.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(130));
+
 const secrets = existingSecrets();
-if (secrets.has('github-oauth-client-id') && !process.argv.includes('--replace')) {
+const replacing = secrets.has('github-oauth-client-id');
+if (replacing && !process.argv.includes('--replace')) {
   console.error(
     `${PREFIX}/github-oauth-client-id already exists, so an App is already connected.\n` +
       'Run again with --replace to register a new App and overwrite its secrets.',
   );
   process.exit(1);
 }
+
+// The App's secrets can be fetched once, so prove that SSM accepts a write before GitHub creates anything.
+putSecret('setup-check', 'ok', true);
+aws(['ssm', 'delete-parameter', '--name', `${PREFIX}/setup-check`]);
 
 const outputs = JSON.parse(aws(['cloudformation', 'describe-stacks', '--stack-name', STACK]))
   .Stacks[0].Outputs;
@@ -108,6 +116,8 @@ const manifest = {
   hook_attributes: { url: output('IngestUrl'), active: true },
   callback_urls: [`${output('ApiUrl')}auth/callback`],
   redirect_url: `${SELF}/created`,
+  // GitHub returns the player here after they install the App.
+  setup_url: SITE,
 };
 const state = randomBytes(24).toString('hex');
 const matchesState = (value) =>
@@ -115,20 +125,29 @@ const matchesState = (value) =>
   value.length === state.length &&
   timingSafeEqual(Buffer.from(value), Buffer.from(state));
 
+/** The App GitHub returned. Its code works once, so this is kept until every secret is stored. */
+let created = null;
+let busy = false;
+
 async function finish(code) {
-  const response = await fetch(`${API}/app-manifests/${encodeURIComponent(code)}/conversions`, {
-    method: 'POST',
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'mergescape-setup' },
-  });
-  if (!response.ok) throw new Error(`GitHub refused the code (HTTP ${response.status})`);
-  const app = await response.json();
-  putSecret('github-app-private-key', app.pem, true);
-  putSecret('github-webhook-secret', app.webhook_secret, true);
-  putSecret('github-oauth-client-secret', app.client_secret, true);
-  if (!secrets.has('jwt-key')) putSecret('jwt-key', randomBytes(48).toString('base64'), false);
+  if (!created) {
+    const response = await fetch(`${API}/app-manifests/${encodeURIComponent(code)}/conversions`, {
+      method: 'POST',
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'mergescape-setup' },
+    });
+    if (!response.ok) throw new Error(`GitHub refused the code (HTTP ${response.status})`);
+    created = await response.json();
+  }
+  putSecret('github-app-private-key', created.pem, true);
+  putSecret('github-webhook-secret', created.webhook_secret, true);
+  putSecret('github-oauth-client-secret', created.client_secret, true);
+  if (!secrets.has('jwt-key')) {
+    putSecret('jwt-key', randomBytes(48).toString('base64'), false);
+    secrets.add('jwt-key');
+  }
   // Last, because its presence is what marks the setup as complete.
-  putSecret('github-oauth-client-id', app.client_id, true);
-  return app;
+  putSecret('github-oauth-client-id', created.client_id, true);
+  return created;
 }
 
 const server = createServer(async (request, response) => {
@@ -159,6 +178,8 @@ const server = createServer(async (request, response) => {
       page('That link is not from this setup', '<p>Start again from the first page.</p>'),
     );
   }
+  if (busy) return send(409, page('Still saving', '<p>Reload in a moment.</p>'));
+  busy = true;
   try {
     const app = await finish(url.searchParams.get('code'));
     console.log(`Created ${app.html_url} and stored its five secrets under ${PREFIX}.`);
@@ -169,13 +190,17 @@ const server = createServer(async (request, response) => {
         `Set the repository variable APP_SLUG to "${app.slug}" by hand. ${error.message}`,
       );
     }
+    const wait = replacing
+      ? 'The live functions keep the old secrets for up to 15 minutes. Wait that long before you go on.'
+      : '';
+    if (wait) console.log(wait);
     const install = `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`;
     console.log(`Now choose the repositories that count: ${install}`);
     send(
       200,
       page(
         'The App is connected',
-        `<p><a href="${install}">Choose the repositories that count</a>, then sign in at <a href="${SITE}">${SITE}</a>.</p>`,
+        `<p>${wait}</p><p><a href="${install}">Choose the repositories that count</a>, then sign in at <a href="${SITE}">${SITE}</a>.</p>`,
       ),
     );
     server.close();
@@ -183,7 +208,15 @@ const server = createServer(async (request, response) => {
     setTimeout(() => process.exit(0), 500);
   } catch (error) {
     console.error(error.message);
-    send(500, page('The setup did not finish', '<p>The terminal shows why.</p>'));
+    if (created) {
+      console.error(
+        `${created.html_url} exists, but its secrets are not all stored. Keep this running, fix the problem and ` +
+          'reload the page to try again. If you stop now, delete that App on GitHub before you start over.',
+      );
+    }
+    send(500, page('The setup did not finish', '<p>The terminal shows why. Leave it running, then reload this page to try again.</p>'));
+  } finally {
+    busy = false;
   }
 });
 server.listen(PORT, '127.0.0.1', () =>
