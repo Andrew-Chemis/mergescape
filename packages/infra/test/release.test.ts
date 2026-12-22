@@ -219,12 +219,14 @@ describe('coverage thresholds (Requirement 4.10 and 18.2)', () => {
     expect(coverage?.exclude).toContain('**/*.test.ts');
   });
 
-  it('are enforced by `pnpm test`, which CI runs on every pull request', () => {
+  it('are enforced by `pnpm test`, which CI runs beside the emulator on every pull request', () => {
     const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> })
       .scripts;
     expect(scripts['test']).toContain('--coverage');
+    // CI runs the same suite beside the AWS Emulator (Requirement 18.3).
+    expect(scripts['test:emulator']).toMatch(/ pnpm test$/);
     expect(ci).toMatch(/pull_request:/);
-    for (const step of ['pnpm lint', 'pnpm typecheck', 'pnpm test', 'pnpm build']) {
+    for (const step of ['pnpm lint', 'pnpm typecheck', 'pnpm test:emulator', 'pnpm build']) {
       expect(ci).toMatch(new RegExp(`- run: ${step}$`, 'm'));
     }
   });

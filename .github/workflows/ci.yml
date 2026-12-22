@@ -32,7 +32,20 @@ jobs:
       - run: pnpm typecheck
       # Vitest with coverage over every package. It fails below the thresholds in vitest.config.ts:
       # shared 95 % lines and 100 % branches on score.ts (Requirement 4.10), backend 90 %, client 90 %.
-      - run: pnpm test
+      # The backend suite runs against DynamoDB in the AWS Emulator (Requirement 18.3).
+      - name: Get the AWS Emulator
+        env:
+          VERSION: 1.0.1358
+          # Taken from the package after checking its signature. To move to a new version, see CONTRIBUTING.md.
+          SHA256: 1785d5746e641fb1a4811b41298480d4a5d0b3882a7d39b33089c5a8a7e72a87
+        run: |
+          deb="$RUNNER_TEMP/aws-emulator.deb"
+          curl -fsSL --retry 3 -o "$deb" \
+            "https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/aws-emulator_${VERSION}-1_amd64.deb"
+          echo "$SHA256  $deb" | sha256sum --check
+          dpkg -x "$deb" "$RUNNER_TEMP/aws-emulator"
+          echo "AWS_EMULATOR_BIN=$RUNNER_TEMP/aws-emulator/opt/aws-emulator/bin/aws-emulator" >> "$GITHUB_ENV"
+      - run: pnpm test:emulator
       - name: Keep the coverage summary
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

@@ -54,7 +54,7 @@ Conventions for the implementer:
 - [x] 6. **[v0]** Backend: DynamoDB repository layer
   - `db.ts` with typed accessors for every item type in design.md §9.1: profile get/update (atomic add on XP, skill XP, gold), event put, PR meta upsert (conditional on not regressing `merged`), installation upsert/delete, delivery dedupe put (`attribute_not_exists(PK)` + TTL 7 d), OAuth state put/consume, week get/update.
   - Schema guard: a runtime allow-list of attribute names per item type, enforced before every write; throws on violation.
-  - Integration tests against DynamoDB Local (docker) using the same table definition as the CDK stack.
+  - Integration tests against DynamoDB in the AWS Emulator using the same table definition as the CDK stack.
   - _Requirements: 1.5, 1.6, 1.7, 3.5_
   - Verify: dedupe second put fails with ConditionalCheckFailed; schema guard test fails on an extra attribute; all accessors covered.
 
@@ -62,7 +62,7 @@ Conventions for the implementer:
   - `handlers/ingest.ts`: read raw body; reject >256 KB with 413; verify signature (timing-safe) else 401; dedupe by delivery id (200 on duplicate); normalise; for each `GameEvent`: resolve actor → player (drop and count if unlinked or installation not accessible); load player + PR state; `score()`; write EVT item, update PR item, atomically add XP/skill XP/gold, update counters; respond 200. Error-only logging. Metrics: `events_scored`, `dropped_unlinked`, `dropped_bot`, `duplicates`.
   - Installation events update the `INSTALL#` items.
   - _Requirements: 1.2, 1.3, 1.4, 1.5, 2.5, 2.6, 2.7, 3.6_
-  - Verify: integration test drives the handler with signed fixture deliveries end-to-end into DynamoDB Local and asserts resulting profile XP equals the scorer's output; wrong signature writes nothing; replay writes nothing; body >256 KB → 413.
+  - Verify: integration test drives the handler with signed fixture deliveries end-to-end into DynamoDB in the AWS Emulator and asserts resulting profile XP equals the scorer's output; wrong signature writes nothing; replay writes nothing; body >256 KB → 413.
 
 - [x] 8. **[v0]** Backend: auth and session
   - `handlers/api.ts` router with routes `GET /auth/login` (redirect with state), `GET /auth/callback` (exchange code, fetch `/user` and `/user/installations`, discard token, upsert profile, issue JWT, redirect to client with token in fragment), `GET /me`, `GET /log?cursor=`, `GET /installations`.

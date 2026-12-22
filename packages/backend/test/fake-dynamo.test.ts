@@ -31,10 +31,11 @@ describe('FakeDynamo put/get/delete', () => {
     await put(fake, item);
     item.nested.n = 99;
     const read = await fake.send(new GetCommand({ TableName: TABLE, Key: { PK: 'A', SK: 'B' } }));
-    expect(read).toEqual({ Item: { PK: 'A', SK: 'B', nested: { n: 1 }, tags: new Set([1, 2]) } });
-    expect(
-      await fake.send(new GetCommand({ TableName: TABLE, Key: { PK: 'A', SK: 'X' } })),
-    ).toEqual({});
+    expect(read.Item).toEqual({ PK: 'A', SK: 'B', nested: { n: 1 }, tags: new Set([1, 2]) });
+    const missing = await fake.send(
+      new GetCommand({ TableName: TABLE, Key: { PK: 'A', SK: 'X' } }),
+    );
+    expect(missing.Item).toBeUndefined();
   });
 
   it('enforces attribute_not_exists and ConditionalCheckFailedException', async () => {
@@ -103,15 +104,33 @@ describe('FakeDynamo put/get/delete', () => {
         ExpressionAttributeValues: { ':now': 99 },
       }),
     );
-    expect(deleted).toEqual({ Attributes: { PK: 'S', SK: 'META', ttl: 100 } });
+    expect(deleted.Attributes).toEqual({ PK: 'S', SK: 'META', ttl: 100 });
     expect(fake.size).toBe(0);
   });
 
-  it('rejects undefined values, NaN, empty sets and missing keys like the marshaller would', async () => {
+  it('refuses what the marshaller refuses: nested undefined, NaN, unsafe integers, empty sets', async () => {
     const fake = setup();
-    await expectError(put(fake, { PK: 'A', SK: 'B', x: undefined }), 'ValidationException');
-    await expectError(put(fake, { PK: 'A', SK: 'B', x: Number.NaN }), 'ValidationException');
-    await expectError(put(fake, { PK: 'A', SK: 'B', x: new Set() }), 'ValidationException');
+    for (const x of [{ a: undefined }, [undefined], Number.NaN, 2 ** 60, new Set()]) {
+      await expectError(put(fake, { PK: 'A', SK: 'B', x }), 'Error');
+    }
+    expect(fake.size).toBe(0);
+  });
+
+  it('drops an undefined attribute of the item itself, as the marshaller does', async () => {
+    const fake = setup();
+    await put(fake, { PK: 'A', SK: 'B', x: undefined });
+    const read = await fake.send(new GetCommand({ TableName: TABLE, Key: { PK: 'A', SK: 'B' } }));
+    expect(Object.keys(read.Item ?? {}).sort()).toEqual(['PK', 'SK']);
+  });
+
+  it('rejects missing keys, mixed sets, index keys that are not strings, big items, unknown tables', async () => {
+    const fake = setup();
+    await expectError(put(fake, { PK: 'A', SK: 'B', x: new Set([1, 'a']) }), 'ValidationException');
+    await expectError(put(fake, { PK: 'A', SK: 'B', GSI1PK: 1 }), 'ValidationException');
+    await expectError(
+      put(fake, { PK: 'A', SK: 'B', x: 'x'.repeat(410_000) }),
+      'ValidationException',
+    );
     await expectError(put(fake, { PK: 'A', x: 1 }), 'ValidationException');
     await expectError(
       fake.send(new PutCommand({ TableName: 'other', Item: { PK: 'A', SK: 'B' } })),
@@ -132,13 +151,13 @@ describe('FakeDynamo update expressions', () => {
       ExpressionAttributeNames: { '#c': 'created', '#l': 'login', '#x': 'xp' },
       ExpressionAttributeValues: { ':zero': 5, ':l': 'octo', ':n': 10 },
     });
-    expect(first).toEqual({ Attributes: { PK: 'U', SK: 'P', created: 5, login: 'octo', xp: 10 } });
+    expect(first.Attributes).toEqual({ PK: 'U', SK: 'P', created: 5, login: 'octo', xp: 10 });
     const second = await update(fake, {
       UpdateExpression: 'SET #c = if_not_exists(#c, :zero) ADD #x :n REMOVE #l',
       ExpressionAttributeNames: { '#c': 'created', '#l': 'login', '#x': 'xp' },
       ExpressionAttributeValues: { ':zero': 7, ':n': 5 },
     });
-    expect(second).toEqual({ Attributes: { PK: 'U', SK: 'P', created: 5, xp: 15 } });
+    expect(second.Attributes).toEqual({ PK: 'U', SK: 'P', created: 5, xp: 15 });
   });
 
   it('supports arithmetic in SET, evaluated against the pre-update item', async () => {
@@ -149,7 +168,7 @@ describe('FakeDynamo update expressions', () => {
       ExpressionAttributeNames: { '#a': 'a', '#b': 'b' },
       ExpressionAttributeValues: { ':one': 1, ':ten': 10 },
     });
-    expect(result).toEqual({ Attributes: { ...key, a: 2, b: 11 } });
+    expect(result.Attributes).toEqual({ ...key, a: 2, b: 11 });
   });
 
   it('ADDs and DELETEs set elements, dropping the attribute when the set empties', async () => {
@@ -426,16 +445,16 @@ describe('FakeDynamo Scan and the GSI projection', () => {
   const scan = (fake: FakeDynamo, input: object = {}) =>
     fake.send(new ScanCommand({ TableName: TABLE, IndexName: 'GSI1', ...input }));
 
-  it('scans only the sparse GSI1: profiles, in index order, never the other items', async () => {
+  it('scans only the sparse GSI1: profiles, in no promised order, never the other items', async () => {
     const fake = await seeded();
     const result = await scan(fake);
-    expect(result.Items?.map((item) => item.PK)).toEqual(['USER#1', 'USER#2', 'USER#3']);
+    expect(result.Items?.map((item) => item.PK).sort()).toEqual(['USER#1', 'USER#2', 'USER#3']);
     expect(result.LastEvaluatedKey).toBeUndefined();
   });
 
   it('projects the keys and the INCLUDE attributes, not the whole item (GSI1_PROJECTED_ATTRIBUTES)', async () => {
     const fake = await seeded();
-    const [item] = (await scan(fake)).Items ?? [];
+    const item = (await scan(fake)).Items?.find(({ PK }) => PK === 'USER#1');
     expect(item).toEqual({
       PK: 'USER#1',
       SK: 'PROFILE',
@@ -467,9 +486,10 @@ describe('FakeDynamo Scan and the GSI projection', () => {
     const fake = await seeded();
     const first = await scan(fake, { Limit: 2 });
     expect(first.Items).toHaveLength(2);
-    expect(first.LastEvaluatedKey).toMatchObject({ PK: 'USER#2', SK: 'PROFILE' });
+    expect(first.LastEvaluatedKey).toMatchObject({ PK: first.Items?.[1]?.PK, SK: 'PROFILE' });
     const second = await scan(fake, { Limit: 2, ExclusiveStartKey: first.LastEvaluatedKey });
-    expect(second.Items?.map((item) => item.PK)).toEqual(['USER#3']);
+    const seen = [...(first.Items ?? []), ...(second.Items ?? [])].map((item) => item.PK);
+    expect(seen.sort()).toEqual(['USER#1', 'USER#2', 'USER#3']);
     expect(second.LastEvaluatedKey).toBeUndefined();
   });
 

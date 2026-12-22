@@ -396,7 +396,7 @@ describe('GET /export', () => {
       [...paged.events.map((event) => event.SK)].sort(),
     );
     const queries = game.fake.calls.slice(before).filter((call) => call.operation === 'Query');
-    expect(queries.length).toBe(4); // eight items, two to a page
+    expect(queries.length).toBe(5); // eight items, two to a page, and the empty page after a full last one
   });
 
   it('gzips the body for a client that accepts it, and the bytes decode to the same document', async () => {
@@ -413,8 +413,8 @@ describe('GET /export', () => {
 
   it('refuses, rather than failing inside Lambda, an export too large for a Function URL response', async () => {
     const game = await populated();
-    // 5 rows of about 1 MB each: over the cap uncompressed, a few KB gzipped.
-    for (let index = 0; index < 5; index += 1) {
+    // Rows near DynamoDB's 400 KB limit: over the cap uncompressed, a few KB gzipped.
+    for (let index = 0; index < 15; index += 1) {
       await game.db.putEvent({
         userId: AUTHOR_ID,
         ts: new Date(START + index * 1000).toISOString(),
@@ -429,7 +429,7 @@ describe('GET /export', () => {
         skillXp: { smithing: 1, vigilance: 0, oratory: 0, endurance: 0 },
         supplies: { ore: 0, timber: 0, lore: 0, ink: 0, provisions: 0, flux: 0 },
         monster: null,
-        breakdown: [{ label: 'x'.repeat(1_000_000), value: 1, kind: 'points' }],
+        breakdown: [{ label: 'x'.repeat(390_000), value: 1, kind: 'points' }],
       });
     }
     const refused = await authed(game, '/export');
