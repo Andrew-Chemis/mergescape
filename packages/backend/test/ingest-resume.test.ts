@@ -4,6 +4,7 @@
  * after the profile commit, the counters added once per delivery, the Act clear that pays once, and the
  * signed body that cannot be replayed under a fresh delivery id.
  */
+import { createHash } from 'node:crypto';
 import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DELIVERY_LEASE_MS, DELIVERY_TTL_SECONDS } from '../src/db';
@@ -185,7 +186,9 @@ describe('a delivery that fails after its profile commit', () => {
     expect(await xp(h)).toBe(90);
     expect(await rows(h)).toHaveLength(1);
     expect(await weekly(h)).toBe(90);
-    expect((await h.db.getProfile(AUTHOR_ID, true))?.creditedDeliveries).toEqual([guidOf(event)]);
+    expect((await h.db.getProfile(AUTHOR_ID, true))?.creditedDeliveries).toEqual([
+      createHash('sha256').update(guidOf(event)).digest('base64url').slice(0, 10),
+    ]);
     // The week knows which credits it has counted.
     expect(h.fake.peek(`USER#${AUTHOR_ID}`, 'WEEK#2026-46')?.credited).toEqual(
       new Set([guidOf(event)]),

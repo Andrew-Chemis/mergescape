@@ -238,7 +238,7 @@ describe('deploying through the landing zone', () => {
 });
 
 describe('reservedConcurrency=false', () => {
-  it('leaves both functions without reserved concurrency, for an account whose quota is below 135', () => {
+  it('leaves both functions without reserved concurrency, for an account whose quota is below 145', () => {
     const { template } = synth({ ...DEPLOY_CONTEXT, reservedConcurrency: 'false' });
     const functions = Object.values(
       template.findResources('AWS::Lambda::Function', {

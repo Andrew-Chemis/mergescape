@@ -123,6 +123,50 @@ describe('a burst of inline comments on one PR', () => {
   );
 });
 
+describe('a review submitted together with 30 inline comments', () => {
+  it('settles all 31 deliveries and scores the review', async () => {
+    const h = await reviewerHarness();
+    const deliveries = [approvalOf(PR_NUMBER), ...Array.from({ length: 30 }, comment)];
+    expect(await burst(h, deliveries, 4)).toEqual(new Array<number>(31).fill(200));
+    expect(h.logs).toEqual([]);
+
+    const got = await outcome(h);
+    expect(got.rows).toHaveLength(1 + CAPS.inlineCommentsPerPrPerReviewer);
+    expect(got.profile?.xp).toBe(got.rows.reduce((sum, row) => sum + row.xp, 0));
+    auditSchema(h.fake);
+  });
+});
+
+describe('a redelivery after a burst of later credits', () => {
+  it('does not pay again for a credit that was committed before the burst', async () => {
+    const h = await reviewerHarness();
+    const died = approvalOf(99);
+    const send = h.fake.send.bind(h.fake);
+    const spy = vi.spyOn(h.fake, 'send').mockImplementation((command: unknown) => {
+      const { Item } = (command as { input: { Item?: { SK?: string } } }).input;
+      return Item?.SK?.startsWith('EVT#')
+        ? Promise.reject(new Error('the Lambda was killed'))
+        : send(command);
+    });
+    expect((await h.handler(died)).statusCode).toBe(500);
+    spy.mockRestore();
+    expect((await outcome(h)).profile?.xp).toBeGreaterThan(0);
+
+    await inTurn(
+      h,
+      Array.from({ length: 31 }, (_, i) => approvalOf(100 + i)),
+    );
+    const before = await outcome(h);
+    expect(before.rows).toHaveLength(31);
+
+    await inTurn(h, [died]);
+    const after = await outcome(h);
+    expect(after.profile?.xp).toBe(before.profile?.xp);
+    expect(after.profile?.gold).toBe(before.profile?.gold);
+    expect(after.rows).toHaveLength(32);
+  });
+});
+
 describe('an inline comment the plan read can already place', () => {
   const inlineWrites = (h: Harness): number =>
     h.fake.calls.filter((call) => {

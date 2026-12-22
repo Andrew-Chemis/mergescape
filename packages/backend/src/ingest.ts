@@ -21,23 +21,24 @@
  *     review round counters are added once per delivery (the delivery id is recorded on the PR item with the
  *     add), and so is an inline comment (its id joins the reviewer's `counted` list, which keeps its rank);
  *   - a profile credit is not idempotent by itself, so each one is committed together with a marker on the
- *     profile (`credited`, the last few credit ids), in the same version-guarded write. A credit whose
- *     marker is on the profile is never scored again;
+ *     profile (`credited`, a short hash of each of the last credit ids), in the same version-guarded
+ *     write. A credit whose marker is on the profile is never scored again;
  *   - what the steps after the commit need (the week's XP, the Combat Log row) is written to the delivery's
  *     ledger BEFORE the commit. A later attempt that finds the marker finishes those steps from the ledger:
  *     the Combat Log row is put again (same key), the week is credited once (the credit id is recorded on
  *     the week with the XP), and an Act clear pays its payout once (recorded on the profile) before the act
  *     is claimed, so a crash anywhere in between leaves nothing lost and nothing paid twice.
  *
- * Limits: the profile keeps the last `MAX_CREDITED` credit ids, so the redelivery of a delivery that died
- * after its commit is scored again if more than that many other credits reached the same player in
- * between (a day's work for a very busy player, against a redelivery that is a person pressing a button).
+ * Limits: the profile keeps the markers of the last `MAX_CREDITED` credits, so the redelivery of a delivery
+ * that died after its commit is scored again if more than that many other credits reached the same player in
+ * between (two of the largest bursts, one review with 30 inline comments, or days of ordinary play).
  * An Act clear whose claim fails after its payout is claimed by the next event that reaches the target.
  *
  * Not resumed: the `FEAT#` and `EXPEDITION#` records of the credit (the profile already holds the Feats
  * and the trip, the items are an audit trail), and the Feats a Boss clear unlocks, which a later event
  * re-checks.
  */
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   addSupplies,
@@ -96,8 +97,12 @@ import { loadCurrent } from './runs';
 import type { RunContext } from './runs';
 import { randomSeed } from './seed';
 
-/** Credit ids kept on a profile as proof that a credit was committed (the last few). */
-const MAX_CREDITED = 12;
+/** Markers kept on a profile as proof that a credit was committed: more than one burst can push out. */
+const MAX_CREDITED = 64;
+
+/** The marker of one credit: 60 bits of its hash, since every write of the profile pays for the whole list. */
+const creditMarker = (creditId: string): string =>
+  createHash('sha256').update(creditId).digest('base64url').slice(0, 10);
 
 /**
  * All the waiting between optimistic-lock tries that one delivery may do, across every player it credits and
@@ -602,6 +607,7 @@ async function credit(
     waits: ctx.waits,
   };
   const creditId = creditSuffix(event, deliveryId);
+  const marker = creditMarker(creditId);
   // Optimistic-lock retries per credited event, with a budget sized for a burst; when they run out the
   // delivery fails.
   const credited = await withVersionRetry<void>(
@@ -611,7 +617,7 @@ async function credit(
         return;
       }
       const { profile, player, run } = current;
-      const committed = profile.creditedDeliveries.includes(creditId);
+      const committed = profile.creditedDeliveries.includes(marker);
       const earlier = ledger.credits[creditId];
       if (earlier && (committed || !earlier.commits)) {
         // An earlier attempt got this far: finish what it decided on, from the ledger.
@@ -663,7 +669,7 @@ async function credit(
         const write = scoreWrite(profile, run.weekKey, player, after, result, now, depth);
         write.patch = {
           ...write.patch,
-          creditedDeliveries: [...profile.creditedDeliveries, creditId].slice(-MAX_CREDITED),
+          creditedDeliveries: [...profile.creditedDeliveries, marker].slice(-MAX_CREDITED),
         };
         if (!(await versionedWrite(() => ctx.db.applyScore(userId, profile.version, write)))) {
           return RETRY;

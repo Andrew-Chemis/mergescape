@@ -46,7 +46,7 @@ Issues in the code and configuration in this repository, and in the hosted copy 
 ## What is out of scope
 
 - Instances run by other people. If you self-host, you are responsible for your own AWS account and GitHub App. We will still help with a report about a flaw in this code that your instance inherited.
-- Volume attacks. Flooding the endpoints is capped by design (reserved Lambda concurrency of 30 for `ingest` and 5 for `api`, so a flood costs only dropped requests). Please do not run load tests against the hosted copy.
+- Volume attacks. Flooding the endpoints is capped by design (reserved Lambda concurrency of 40 for `ingest` and 5 for `api`, so a flood costs only dropped requests). Please do not run load tests against the hosted copy.
 - Gaming your own numbers. The game is single-player and has no leaderboard, so farming your own XP harms nobody and is not a vulnerability. Manipulating **someone else's** character or data is in scope.
 - Social engineering, physical attacks, and attacks that need an already-compromised device or GitHub account.
 - Vulnerabilities in GitHub, AWS, GitHub Pages or a browser. Report those to the vendor.

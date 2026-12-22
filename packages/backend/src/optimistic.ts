@@ -29,11 +29,12 @@ export interface RetryBudget {
 export const DEFAULT_BUDGET: RetryBudget = { attempts: 6, baseMs: 20, capMs: 250 };
 
 /**
- * Scoring in the ingest Lambda, sized for 30 simultaneous deliveries for one player. 16 tries have at most
+ * Scoring in the ingest Lambda, sized for a review with 30 inline comments: 31 simultaneous deliveries for
+ * one player. 16 tries have at most
  * 15 waits, with ceilings 25 + 50 + 100 + 200 + 400 + 10 x 500 = 5,775 ms, so even the unluckiest delivery
  * waits under 6 s of the Lambda's 10 s (on average half that, the waits being uniform from zero). That is what
- * this code can absorb, and the function's reserved concurrency is 30 to match: Lambda throttles the
- * deliveries above it before this code runs.
+ * this code can absorb, and the function's reserved concurrency (40) leaves room for it: Lambda
+ * throttles the deliveries above that before this code runs.
  */
 export const SCORING_BUDGET: RetryBudget = { attempts: 16, baseMs: 25, capMs: 500 };
 
