@@ -9,6 +9,9 @@ export const METRIC_NAMES = [
   'dropped_bot',
   'dropped_installation',
   'duplicates',
+  // The hourly redelivery of failed webhook deliveries (redeliver.ts): asked of GitHub, and given up on.
+  'redelivered',
+  'redelivery_abandoned',
 ] as const;
 
 export type MetricName = (typeof METRIC_NAMES)[number];

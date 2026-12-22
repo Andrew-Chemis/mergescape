@@ -44,7 +44,7 @@ Conventions for the implementer:
   - Verify: recorded fixture payloads for each event type under `packages/shared/fixtures/webhooks/` (sanitised: fake ids, no real repo names) produce the expected `GameEvent[]`; a test asserts the normalised object has no property outside the allowed set.
 
 - [x] 5. **[v0]** Infra: the AWS stack (written for SAM in v0, a CDK stack since task 25)
-  - `packages/infra/lib/mergescape-stack.ts` (the CDK stack, started by `bin/mergescape.ts`): table `mergescape` (PK/SK strings, provisioned 5/5, TTL attribute `ttl`, GSI1 on `GSI1PK`), `ingest` and `api` functions (Node 22, 256 MB, esbuild bundling, reserved concurrency 40 and 5), Function URLs (ingest auth NONE; api auth NONE with CORS restricted to the Pages origin parameter), SSM parameter names as env vars, log groups with 14-day retention, EventBridge rule `cron(5 0 ? * MON *)` → api with `{"action":"rollover"}`, CloudFront distribution for `/badge/*` to the api URL with 6 h default TTL, two AWS Budgets (1 and 10 USD).
+  - `packages/infra/lib/mergescape-stack.ts` (the CDK stack, started by `bin/mergescape.ts`): table `mergescape` (PK/SK strings, provisioned 5/5, TTL attribute `ttl`, GSI1 on `GSI1PK`), `ingest` and `api` functions (Node 22, 256 MB, esbuild bundling, reserved concurrency 40 and 5), Function URLs (ingest auth NONE; api auth NONE with CORS restricted to the Pages origin parameter), SSM parameter names as env vars, log groups with 14-day retention, EventBridge rule `cron(5 0 ? * MON *)` → api with `{"action":"rollover"}`, hourly rule → api with `{"action":"redeliver"}` (task 26), CloudFront distribution for `/badge/*` to the api URL with 6 h default TTL, two AWS Budgets (1 and 10 USD).
   - IAM per Requirement 12.2, no wildcards on resources. (Done; task 15 adds Scan on the GSI1 index ARN for the api role and narrows the GSI projection to INCLUDE badge fields.)
   - `README` section: the four `aws ssm put-parameter --type SecureString` commands the operator runs once.
   - GitHub Actions `deploy.yml` using OIDC role assumption; no AWS keys in repo.
@@ -199,6 +199,13 @@ Conventions for the implementer:
   - These replace the numbers and the Boss act window named in tasks 2, 12, 13, 14 and 20.
   - _Requirements: 4.6, 6.2, 6.3, 6.4, 7.2, 7.4, 9.6, 15.3_
   - Verify: the worked examples in design.md §4.5 reproduce exactly; `pnpm lint/typecheck/test/build` green.
+
+- [x] 27. **[v1.5]** Ops safety: redelivery, alerts, backups, post-deploy check (gaps F-57, F-58, F-60, F-61)
+  - `backend/src/redeliver.ts` and `github-app.ts`: the hourly `{"action":"redeliver"}` job of the `api` function (App JWT, delivery list, GUID grouping, at most 5 attempts, 20 redeliveries a run, `redelivered` and `redelivery_abandoned` metrics); EventBridge rule `rate(1 hour)`.
+  - Stack: SNS topic with an e-mail subscription to `alertEmail` and nine CloudWatch alarms (at most 10), point-in-time recovery on the table (35 days), "Restore the table" in `packages/infra/README.md`.
+  - `deploy.yml`: a final `verify` job running `packages/infra/scripts/verify-deploy.mjs`; `VITE_BADGE_ORIGIN` for the client build.
+  - _Requirements: 1.8, 1.9, 1.10, 1.11, 12.1, 12.8, 12.9, 12.10_
+  - Verify: redelivery tests (which GUIDs are retried, paging and its limits, failures, ids above 2^53); stack assertions on the topic, its policy and the alarm set (at most 10); post-deploy script tests; cfn-lint and checkov clean on the template.
 
 ---
 

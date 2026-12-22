@@ -20,7 +20,7 @@ export interface Settings {
   readonly ssmPrefix: string;
   /** Appears in resource names and in the STAGE environment variable. */
   readonly stage: string;
-  /** Receives the AWS Budgets e-mail alerts. */
+  /** Receives the AWS Budgets alerts and the CloudWatch alarms (once its SNS subscription is confirmed). */
   readonly alertEmail: string;
   /** The AWS account the app is vended; unset means an environment-agnostic stack that is only synthesized. */
   readonly accountId: string | undefined;

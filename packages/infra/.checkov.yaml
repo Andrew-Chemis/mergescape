@@ -11,9 +11,11 @@ framework:
 compact: true
 quiet: true
 skip-check:
-  # DynamoDB point-in-time recovery: billed per GB-month beyond the free tier. The table is retained when
-  # the stack is deleted, and every player can export their own data.
-  - CKV_AWS_28
+  # The alert topic is not encrypted with a key. The AWS managed key (alias/aws/sns) cannot be used: CloudWatch
+  # alarms cannot publish to a topic that it encrypts. A customer-managed key costs about 1 USD a month, the
+  # same reason as the three checks below. The messages hold an alarm's name and description and a count,
+  # never player data, and the topic policy lets only this account's alarms publish, over TLS.
+  - CKV_AWS_26
   # Customer-managed KMS keys (table, log groups, Lambda environment): each key costs about 1 USD a month.
   # Data is encrypted at rest with AWS-owned and AWS-managed keys. The environment holds the table name,
   # SSM prefix, Pages origin and stage, never a secret (those are SSM SecureStrings).

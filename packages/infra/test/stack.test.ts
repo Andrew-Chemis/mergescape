@@ -10,7 +10,9 @@
 import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
+import { NAMESPACE as BACKEND_METRICS_NAMESPACE } from '../../backend/src/metrics';
 import { GSI1_PROJECTED_ATTRIBUTES as FAKE_GSI1_PROJECTION } from '../../backend/test/fake-dynamo';
+import { MAX_ALARMS, METRICS_NAMESPACE } from '../lib/mergescape-stack';
 import { synth, TEST_ACCOUNT } from './synth';
 import type { Json, TemplateJson, TemplateResource } from './synth';
 
@@ -147,8 +149,13 @@ describe('template shape (validate.mjs: transform, parameters, resource set)', (
       'AWS::IAM::Policy': 2,
       'AWS::Lambda::Function': 2,
       'AWS::Lambda::Url': 2,
-      'AWS::Lambda::Permission': 5,
-      'AWS::Events::Rule': 1,
+      // Two for each Function URL, one for each of the two schedules.
+      'AWS::Lambda::Permission': 6,
+      'AWS::Events::Rule': 2,
+      'AWS::SNS::Topic': 1,
+      'AWS::SNS::TopicPolicy': 1,
+      'AWS::SNS::Subscription': 1,
+      'AWS::CloudWatch::Alarm': 9,
       'AWS::CloudFront::CachePolicy': 1,
       'AWS::CloudFront::Function': 1,
       'AWS::CloudFront::Distribution': 1,
@@ -238,6 +245,13 @@ describe('the table', () => {
     expect(sorted(FAKE_GSI1_PROJECTION)).toEqual(
       sorted((index?.['Projection'] as Json)['NonKeyAttributes'] as string[]),
     );
+  });
+
+  it('has point-in-time recovery with the longest window, 35 days (F-60)', () => {
+    expect(tableProps['PointInTimeRecoverySpecification']).toEqual({
+      PointInTimeRecoveryEnabled: true,
+      RecoveryPeriodInDays: 35,
+    });
   });
 
   it('is retained when the stack is deleted or replaced', () => {
@@ -418,28 +432,47 @@ describe('Function URLs, schedule and logs', () => {
     });
   });
 
-  it('api: the only event is the Monday 00:05 UTC rollover schedule', () => {
-    const [ruleId, rule] = only('AWS::Events::Rule');
-    const ruleProps = props(rule);
-    expect(ruleProps['ScheduleExpression']).toBe('cron(5 0 ? * MON *)');
-    expect(ruleProps['State']).toBe('ENABLED');
-    const targets = ruleProps['Targets'] as { Arn: unknown; Input: string }[];
-    expect(targets).toHaveLength(1);
-    expect(targets[0]?.Arn).toEqual(getAtt(lambdaOf('api').id, 'Arn'));
-    expect(JSON.parse(targets[0]?.Input ?? '')).toEqual({ action: 'rollover' });
-    // The rule may invoke the api function, and only it.
-    const grants = entriesOfType('AWS::Lambda::Permission').filter(
-      ([, permission]) => props(permission)['Principal'] === 'events.amazonaws.com',
+  const ruleWith = (schedule: string): [string, TemplateResource] => {
+    const found = entriesOfType('AWS::Events::Rule').filter(
+      ([, rule]) => props(rule)['ScheduleExpression'] === schedule,
     );
-    expect(grants).toHaveLength(1);
-    expect(props(grants[0]?.[1])['SourceArn']).toEqual(getAtt(ruleId, 'Arn'));
-    expect(props(grants[0]?.[1])['FunctionName']).toEqual(getAtt(lambdaOf('api').id, 'Arn'));
+    expect(found, `exactly one rule at ${schedule}`).toHaveLength(1);
+    return found[0] as [string, TemplateResource];
+  };
+
+  const schedules = [
+    ['cron(5 0 ? * MON *)', 'rollover'],
+    ['rate(1 hour)', 'redeliver'],
+  ] as const;
+
+  for (const [schedule, action] of schedules) {
+    it(`api: ${action} runs on ${schedule}, as the one target of its rule`, () => {
+      const [ruleId, rule] = ruleWith(schedule);
+      expect(props(rule)['State']).toBe('ENABLED');
+      const targets = props(rule)['Targets'] as { Arn: unknown; Input: string }[];
+      expect(targets).toHaveLength(1);
+      expect(targets[0]?.Arn).toEqual(getAtt(lambdaOf('api').id, 'Arn'));
+      expect(JSON.parse(targets[0]?.Input ?? '')).toEqual({ action });
+      // The rule may invoke the api function, and only it.
+      const grants = entriesOfType('AWS::Lambda::Permission').filter(
+        ([, permission]) =>
+          props(permission)['SourceArn'] !== undefined &&
+          JSON.stringify(props(permission)['SourceArn']) === JSON.stringify(getAtt(ruleId, 'Arn')),
+      );
+      expect(grants).toHaveLength(1);
+      expect(props(grants[0]?.[1])['Principal']).toBe('events.amazonaws.com');
+      expect(props(grants[0]?.[1])['FunctionName']).toEqual(getAtt(lambdaOf('api').id, 'Arn'));
+    });
+  }
+
+  it('api: the two schedules are the only events', () => {
+    expect(entriesOfType('AWS::Events::Rule')).toHaveLength(2);
   });
 
   it('ingest: no events (the webhook arrives through the Function URL only)', () => {
-    expect(JSON.stringify(props(only('AWS::Events::Rule')[1]))).not.toContain(
-      lambdaOf('ingest').id,
-    );
+    for (const [, rule] of entriesOfType('AWS::Events::Rule')) {
+      expect(JSON.stringify(props(rule))).not.toContain(lambdaOf('ingest').id);
+    }
   });
 
   for (const name of ['ingest', 'api'] as const) {
@@ -542,6 +575,208 @@ describe('the budgets', () => {
       });
     });
   }
+});
+
+describe('alerts (F-58)', () => {
+  const [topicId, topic] = only('AWS::SNS::Topic');
+  const topicRef = { Ref: topicId };
+  const alarms = entriesOfType('AWS::CloudWatch::Alarm').map(([id, alarm]) => ({
+    id,
+    ...props(alarm),
+  })) as (Json & { id: string })[];
+  const alarmNamed = (name: string): Json => {
+    const found = alarms.find((alarm) => alarm['AlarmName'] === `mergescape-prod-${name}`);
+    expect(found, `alarm ${name}`).toBeDefined();
+    return found as Json;
+  };
+
+  it('has one topic, not encrypted with a key of its own, and e-mails the alert address through it', () => {
+    expect(props(topic)['TopicName']).toBe('mergescape-alerts');
+    expect(props(topic)['KmsMasterKeyId']).toBeUndefined();
+    expect(entriesOfType('AWS::KMS::Key')).toHaveLength(0);
+    const [, subscription] = only('AWS::SNS::Subscription');
+    expect(props(subscription)).toEqual({
+      Protocol: 'email',
+      Endpoint: 'octocat@example.org',
+      TopicArn: topicRef,
+    });
+  });
+
+  it('lets only the alarms of this account publish, and refuses a publish that is not over TLS', () => {
+    const [, policy] = only('AWS::SNS::TopicPolicy');
+    expect(props(policy)['Topics']).toEqual([topicRef]);
+    const statements = (props(policy)['PolicyDocument'] as { Statement: Json[] }).Statement;
+    expect(statements).toHaveLength(2);
+    expect(statements).toContainEqual({
+      Sid: 'AllowAlarmsOfThisAccount',
+      Effect: 'Allow',
+      Principal: { Service: 'cloudwatch.amazonaws.com' },
+      Action: 'sns:Publish',
+      Resource: topicRef,
+      Condition: {
+        StringEquals: { 'aws:SourceAccount': TEST_ACCOUNT },
+        ArnLike: { 'aws:SourceArn': `arn:aws:cloudwatch:us-east-1:${TEST_ACCOUNT}:alarm:*` },
+      },
+    });
+    const tls = statements.find((statement) => statement['Effect'] === 'Deny');
+    expect(tls).toMatchObject({
+      Principal: '*',
+      Action: 'sns:Publish',
+      Resource: topicRef,
+      Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+    });
+  });
+
+  it('has exactly these alarms, and never more than the 10 that CloudWatch gives for free', () => {
+    expect(
+      alarms.map((alarm) => String(alarm['AlarmName']).replace('mergescape-prod-', '')).sort(),
+    ).toEqual([
+      'api-5xx',
+      'api-errors',
+      'api-throttles',
+      'ingest-5xx',
+      'ingest-errors',
+      'ingest-throttles',
+      'redelivery-abandoned',
+      'redelivery-schedule-missing',
+      'table-write-throttles',
+    ]);
+    expect(MAX_ALARMS).toBe(10);
+    expect(alarms.length).toBeLessThanOrEqual(MAX_ALARMS);
+    // A metric math alarm is billed for every metric in its expression: every alarm here is one plain metric.
+    for (const alarm of alarms) {
+      expect(alarm['Metrics'], String(alarm['AlarmName'])).toBeUndefined();
+      expect(alarm['MetricName'], String(alarm['AlarmName'])).toBeDefined();
+    }
+  });
+
+  it('sends every alarm to the topic and explains it in words', () => {
+    for (const alarm of alarms) {
+      expect(alarm['AlarmActions'], String(alarm['AlarmName'])).toEqual([topicRef]);
+      expect(String(alarm['AlarmDescription']).length).toBeGreaterThan(60);
+      // No two alarms say the same thing, and each one says where to look.
+      expect(String(alarm['AlarmDescription'])).toMatch(/Look at|Check/);
+    }
+    expect(new Set(alarms.map((alarm) => alarm['AlarmDescription'])).size).toBe(alarms.length);
+  });
+
+  it('treats missing data as healthy everywhere, except for the schedule alarm, where silence is the failure', () => {
+    for (const alarm of alarms) {
+      if (alarm['AlarmName'] === 'mergescape-prod-redelivery-schedule-missing') continue;
+      expect(alarm['TreatMissingData'], String(alarm['AlarmName'])).toBe('notBreaching');
+      expect(alarm['InsufficientDataActions']).toBeUndefined();
+    }
+  });
+
+  for (const name of ['ingest', 'api'] as const) {
+    const dimensions = [{ Name: 'FunctionName', Value: { Ref: lambdaOf(name).id } }];
+
+    it(`${name}: Url5xxCount, from the Function URL, because the handler answers 500 itself`, () => {
+      expect(alarmNamed(`${name}-5xx`)).toMatchObject({
+        Namespace: 'AWS/Lambda',
+        MetricName: 'Url5xxCount',
+        Dimensions: dimensions,
+        Statistic: 'Sum',
+        ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      });
+    });
+
+    it(`${name}: the Errors and Throttles of the function`, () => {
+      for (const [alarm, metric] of [
+        [`${name}-errors`, 'Errors'],
+        [`${name}-throttles`, 'Throttles'],
+      ] as const) {
+        expect(alarmNamed(alarm)).toMatchObject({
+          Namespace: 'AWS/Lambda',
+          MetricName: metric,
+          Dimensions: dimensions,
+          Statistic: 'Sum',
+        });
+      }
+    });
+  }
+
+  it('ingest alarms wait for a second hour with the failure: a redelivery has healed anything else', () => {
+    for (const name of ['ingest-5xx', 'ingest-errors', 'ingest-throttles']) {
+      expect(alarmNamed(name), name).toMatchObject({
+        Period: 3600,
+        EvaluationPeriods: 2,
+        DatapointsToAlarm: 2,
+        Threshold: 1,
+      });
+    }
+  });
+
+  it('api alarms do not page on one blip, except a failed scheduled run, which pages at once', () => {
+    expect(alarmNamed('api-5xx')).toMatchObject({
+      Period: 900,
+      EvaluationPeriods: 1,
+      Threshold: 3,
+    });
+    expect(alarmNamed('api-throttles')).toMatchObject({
+      Period: 900,
+      EvaluationPeriods: 1,
+      Threshold: 5,
+    });
+    expect(alarmNamed('api-errors')).toMatchObject({
+      Period: 300,
+      EvaluationPeriods: 1,
+      DatapointsToAlarm: 1,
+      Threshold: 1,
+    });
+  });
+
+  it('the table: write throttle events, which carry the table name alone, so one alarm covers every operation', () => {
+    expect(alarmNamed('table-write-throttles')).toMatchObject({
+      Namespace: 'AWS/DynamoDB',
+      MetricName: 'WriteThrottleEvents',
+      Dimensions: [{ Name: 'TableName', Value: { Ref: tableId } }],
+      Statistic: 'Sum',
+    });
+  });
+
+  it('an abandoned redelivery alerts at once, on the metric the api function emits', () => {
+    expect(METRICS_NAMESPACE).toBe(BACKEND_METRICS_NAMESPACE);
+    expect(alarmNamed('redelivery-abandoned')).toMatchObject({
+      Namespace: 'Mergescape',
+      MetricName: 'redelivery_abandoned',
+      Dimensions: [{ Name: 'Service', Value: 'api' }],
+      Period: 3600,
+      EvaluationPeriods: 1,
+      DatapointsToAlarm: 1,
+      Threshold: 1,
+    });
+  });
+
+  it('a missing schedule: no invocation of the redelivery rule for three hours leaves INSUFFICIENT_DATA, which alerts', () => {
+    const [ruleId] = (entriesOfType('AWS::Events::Rule') as [string, TemplateResource][]).filter(
+      ([, rule]) => props(rule)['ScheduleExpression'] === 'rate(1 hour)',
+    );
+    expect(alarmNamed('redelivery-schedule-missing')).toMatchObject({
+      Namespace: 'AWS/Events',
+      MetricName: 'Invocations',
+      Dimensions: [{ Name: 'RuleName', Value: { Ref: ruleId?.[0] } }],
+      ComparisonOperator: 'LessThanThreshold',
+      Threshold: 1,
+      Period: 3600,
+      EvaluationPeriods: 3,
+      DatapointsToAlarm: 3,
+      TreatMissingData: 'missing',
+      InsufficientDataActions: [topicRef],
+    });
+  });
+
+  it('adds no permission: the api role already reads all five secrets that the redelivery needs', () => {
+    const [read] = withAction(lambdaOf('api').statements, 'ssm:GetParameter');
+    expect(read?.Resource).toBe(SSM_ARN);
+    for (const secret of ['github-app-private-key', 'github-oauth-client-id']) {
+      expect(`arn:aws:ssm:us-east-1:${TEST_ACCOUNT}:parameter/mergescape/${secret}`).toMatch(
+        new RegExp(`^${SSM_ARN.replace('*', '.*')}$`),
+      );
+    }
+    // The redelivery calls GitHub, not AWS: no statement was added to either role.
+    expect(lambdaOf('api').statements).toHaveLength(FUNCTIONS.api.statements);
+  });
 });
 
 describe('outputs', () => {

@@ -400,14 +400,20 @@ Browser (GitHub Pages SPA) ──HTTPS──▶ Lambda `api` (Function URL) ─�
 | `ingest` Lambda | Node 22, 256 MB, Function URL (auth NONE; security is the HMAC) | 1M req + 400k GB-s/month always free |
 | `api` Lambda | Node 22, 256 MB, Function URL, CORS locked to the Pages origin | Same pool |
 | Database | DynamoDB, **provisioned 5 RCU / 5 WCU** (not on-demand, which bills from request one) | 25 RCU/WCU + 25 GB always free |
-| Secrets | SSM Parameter Store SecureString (App private key, webhook secret, OAuth client secret, JWT key) | Standard params free |
+| Secrets | SSM Parameter Store SecureString (App private key, webhook secret, OAuth client id and secret, JWT key) | Standard params free |
 | Logs | CloudWatch, 14-day retention | 5 GB free |
+| Alerts | SNS topic with an e-mail subscription, nine CloudWatch alarms (the free allowance is 10 alarm metrics) | Free |
+| Backups | DynamoDB point-in-time recovery, 35 days | About 0.20 USD per GB-month: cents at personal scale |
 | IaC | One AWS CDK v2 stack (TypeScript), deployed from GitHub Actions via OIDC and the landing zone's CDK bootstrap roles (no long-lived AWS keys) | Free |
 | Domain | `*.github.io` + `*.lambda-url.*.on.aws` | $0 (a custom domain adds ~$0.50/month for Route 53; optional) |
 
 Expected monthly cost for one user, and even a few hundred: **$0.00**. Set a $1 AWS budget alarm anyway.
 
-Scheduled work (weekly run roll-over, auto-picks) runs as an EventBridge rule → `api` Lambda, Monday 00:05 UTC. Free.
+Scheduled work runs as EventBridge rules → `api` Lambda, as `{"action":...}` inputs that are recognised only when the event has no `requestContext` (so no HTTP caller can send one): the weekly run roll-over (auto-picks), Monday 00:05 UTC, and the hourly **webhook redelivery**. Free.
+
+**Redelivery.** GitHub never retries a failed webhook delivery (it can only be redelivered by hand or through the REST API, and only within 3 days), so a timeout, a throttle or a 5xx on `ingest` would lose that activity for good. Each hour the `api` function authenticates as the App (a 9-minute RS256 JWT built with `node:crypto` from the `github-app-private-key` secret, `iss` the client id; no installation token and no new permission), lists `GET /app/hook/deliveries` newest first (100 a page, following the `cursor` in the `Link` header, only to `https://api.github.com`) back 66 hours, groups the attempts by `guid`, and asks `POST /app/hook/deliveries/{id}/attempts` for each GUID with no 2xx attempt whose latest attempt had no response, 429 or 5xx, is over 5 minutes old and has under 5 attempts (at most 20 a run, in order, oldest first; a failed request does not stop the rest and the run then throws). Other 4xx are never retried, because the same request gets the same answer; except for a deliberate 413 they count as `redelivery_abandoned` at once, so a webhook secret that no longer matches raises the alarm. The ids can exceed 2^53, so they are read from the response text as strings. Because the list is newest first, a read cut short by the page limit knows the later attempts of a GUID but not an older success, so a GUID whose first attempt (`redelivery: false`) was not read is left alone. A GUID that used up its 5 attempts is counted once as `redelivery_abandoned` (in the run after the last attempt), and each request as `redelivered`; only these counts and event names are logged. The redelivery keeps the GUID and body, so the ingest dedupe (below) makes a delivery that timed out part way finish once. One thing it does not do: a late event is scored at the time it arrives, not at the time in its payload (`processDelivery` reads the handler clock), so a delivery redelivered after midnight UTC counts toward the new day, week and act window.
+
+**Alerts and backups.** An SNS topic e-mails the operator (the subscription must be confirmed once) and nine CloudWatch alarms publish to it: the Function URL `Url5xxCount` (the handlers catch errors and answer 500, so Lambda `Errors` misses them), `Errors` and `Throttles` of each function, the table's `WriteThrottleEvents`, `redelivery_abandoned` and a redelivery schedule that has stopped. The table has point-in-time recovery, 35 days (restore steps in `packages/infra/README.md`). After each deploy a last workflow job checks the live site, sign-in redirect, `/me`, the ingest endpoint and a badge.
 
 ### 9.1 Single-table design (DynamoDB)
 
@@ -453,6 +459,7 @@ GSI1: `GSI1PK=LOGIN#<login>` for badge lookups.
 | AWS account compromise | OIDC from GitHub Actions, least-privilege IAM per Lambda (Requirement 12.2: ingest gets PutItem, GetItem, UpdateItem and Query on one table; api adds DeleteItem, BatchWriteItem and Scan on GSI1 only), no root keys, MFA, $1 budget alarm |
 | Dependency supply chain | `pnpm install --frozen-lockfile`, Dependabot, Lambda bundled with esbuild to a single file, no install at runtime |
 | Abuse of Function URL | ingest rejects payloads > 256 KB; reserved concurrency 40 on `ingest`, 5 on `api`, so a flood costs nothing but dropped requests |
+| Lost data, silent failure | Point-in-time recovery on the table (35 days); hourly redelivery of failed webhook deliveries; alarms to the operator's e-mail; a post-deploy check of the live endpoints |
 
 **Plain-words promise on the landing page:** *We never read your code. We store counts and timestamps. You can export or delete everything in one click. The App can't write to GitHub.*
 

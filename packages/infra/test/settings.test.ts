@@ -154,6 +154,9 @@ describe('readSettings', () => {
   });
 });
 
+/** An alarm's `Dimensions` are `{ Name, Value }` pairs whose names are the same in every stage. */
+const ALARM_DIMENSION_NAMES = new Set(['FunctionName', 'TableName', 'RuleName', 'Service']);
+
 describe('what the context changes in the template', () => {
   it('a project site: PAGES_ORIGIN, CLIENT_BASE_PATH, the CORS origin and the SSM ARNs follow the context', () => {
     const { template } = synth({
@@ -190,12 +193,16 @@ describe('what the context changes in the template', () => {
     const names = (stage: string): string[] => {
       const text = JSON.stringify(synth({ ...DEPLOY_CONTEXT, stage }).template.toJSON());
       return [
-        ...text.matchAll(/"(?:TableName|FunctionName|LogGroupName|BudgetName|Name)":"([^"]+)"/g),
-      ].map((match) => match[1] ?? '');
+        ...text.matchAll(
+          /"(?:TableName|FunctionName|LogGroupName|BudgetName|AlarmName|TopicName|Name)":"([^"]+)"/g,
+        ),
+      ]
+        .map((match) => match[1] ?? '')
+        .filter((name) => !ALARM_DIMENSION_NAMES.has(name));
     };
     const prod = names('prod');
     const staging = names('staging');
-    expect(prod.length).toBeGreaterThanOrEqual(9);
+    expect(prod.length).toBeGreaterThanOrEqual(19);
     expect(prod.filter((name) => staging.includes(name))).toEqual([]);
   });
 });
