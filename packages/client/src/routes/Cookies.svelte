@@ -8,6 +8,7 @@
   import { LAST_WEEK_KEY } from '../lib/lastweek';
   import { LEGAL_UPDATED } from '../lib/promises';
   import { REVEAL_KEY } from '../lib/reveal';
+  import { forgetSetupAction, SETUP_KEY } from '../lib/setup';
 
   interface Props {
     /** Where the back link goes: Settings for a signed-in player, the start page otherwise. */
@@ -16,7 +17,7 @@
 
   let { from = 'landing' }: Props = $props();
 
-  /** Everything this app keeps in local storage. COOKIES.md lists the same four keys. */
+  /** Everything this app keeps in the browser: four in local storage, one in session storage. COOKIES.md lists the same five. */
   const STORED = [
     {
       key: TOKEN_KEY,
@@ -42,6 +43,13 @@
       what: 'Your choices: analytics on or off and when you changed it, and whether sound is on.',
       why: 'To remember what you chose. It is written only when you use a switch: the analytics switch below, or the sound switch in Settings.',
       removed: 'Clear local data.',
+    },
+    {
+      key: SETUP_KEY,
+      what: 'Session storage, not local storage: the word "request", kept only while you wait for an administrator to approve the App.',
+      why: 'So that reloading the page, or signing in, still says you are waiting.',
+      removed:
+        'Closing the tab, Sign out, Clear local data, or automatically once the App is installed and you can see it.',
     },
   ] as const;
 
@@ -69,6 +77,7 @@
 
   function clearData() {
     const removed = clearLocalData();
+    forgetSetupAction();
     consent.reset();
     saveFailed = false;
     cleared =
@@ -84,7 +93,9 @@
     <ul>
       <li><b>Mergescape sets no tracking cookies.</b></li>
       <li>
-        It keeps four small items in your browser's local storage on this device, and nothing else.
+        It keeps four small items in your browser's local storage on this device. While you wait for
+        an administrator to approve the App it also keeps one word in session storage, which goes
+        when you close the tab. Nothing else.
       </li>
       <li>
         While you sign in, the game's server sets one strictly necessary cookie on its own address
@@ -99,7 +110,8 @@
   <LegalSection id="stored" title="What is stored on this device">
     <p>
       Local storage is a small store that only this site can read. Unlike cookies, its contents are
-      not sent along with every request. These are exactly the keys Mergescape uses.
+      not sent along with every request. These are exactly the keys Mergescape uses: the first four
+      in local storage, the last in session storage.
     </p>
     <ul class="keys">
       {#each STORED as item (item.key)}
@@ -112,7 +124,7 @@
       {/each}
     </ul>
     <p class="dim">
-      All four are needed for the game to work or record a choice you made, so there is no cookie
+      All five are needed for the game to work or record a choice you made, so there is no cookie
       banner. Nothing else is written to local storage, session storage, IndexedDB or cookies by
       this page; the only cookie is the ten-minute sign-in one above, set by the server.
     </p>
@@ -121,8 +133,8 @@
   <LegalSection id="clear" title="Clear local data">
     <ul>
       <li>
-        <b>Settings, then Sign out</b> removes the sign-in token and reloads the page. It leaves the other
-        three items alone.
+        <b>Settings, then Sign out</b> removes the sign-in token and the waiting note and reloads the
+        page. It leaves the other three local items alone.
       </li>
       <li>
         <b>The button below</b> removes every item whose key starts with <code>mergescape.</code>,

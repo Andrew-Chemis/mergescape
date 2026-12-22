@@ -6,9 +6,11 @@ import { screen, within } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import { MOGUL_DISCLAIMER } from '@mergescape/shared';
 import { LEGAL_UPDATED, PROMISES, RESPONSIBLE_PERSON } from '../lib/promises';
+import { CONTACT_EMAIL } from '../lib/settings';
 import { forbidNetwork, renderApp, textOf } from '../test/helpers';
 import cookiesMd from '../../../../COOKIES.md?raw';
 import privacyMd from '../../../../PRIVACY.md?raw';
+import securityMd from '../../../../SECURITY.md?raw';
 import termsMd from '../../../../TERMS.md?raw';
 
 forbidNetwork();
@@ -139,14 +141,23 @@ describe('links to the legal pages', () => {
     expect(landing).toEqual([...PROMISES]);
   });
 
-  it('Settings links to all three', async () => {
+  it('Settings links to all three, to Help and the administrator page, the source and the scoring rules', async () => {
     await renderApp({ hash: '#/settings' });
     const legal = screen.getByRole('region', { name: 'The small print' });
     expect(
       within(legal)
         .getAllByRole('link')
         .map((a) => a.getAttribute('href')),
-    ).toEqual(['#/privacy', '#/terms', '#/cookies']);
+    ).toEqual([
+      '#/privacy',
+      '#/terms',
+      '#/cookies',
+      '#/help',
+      '#/admins',
+      'https://github.com/Andrew-Chemis/mergescape',
+      'https://github.com/Andrew-Chemis/mergescape/blob/main/packages/shared/src/score.ts',
+      `mailto:${CONTACT_EMAIL}`,
+    ]);
   });
 });
 
@@ -296,6 +307,7 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
       'mergescape.mogulSeen',
       'mergescape.lastWeekSeen',
       'mergescape.consent',
+      'mergescape.setup',
     ]) {
       expect(page, key).toContain(key);
       expect(cookiesMd, key).toContain(key);
@@ -321,5 +333,40 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
     expect(privacyMd).toContain('TERMS.md');
     expect(termsMd).toContain('PRIVACY.md');
     expect(cookiesMd).toContain('PRIVACY.md');
+  });
+});
+
+describe('the contact address', () => {
+  it('is shown on Privacy and Terms as a mail link, and written in PRIVACY.md, TERMS.md and SECURITY.md', async () => {
+    for (const hash of ['#/privacy', '#/terms']) {
+      const view = await renderApp({ hash });
+      const link = within(screen.getByRole('region', { name: 'Contact' })).getByRole('link', {
+        name: CONTACT_EMAIL as string,
+      });
+      expect(link.getAttribute('href'), hash).toBe(`mailto:${CONTACT_EMAIL}`);
+      view.unmount();
+    }
+    for (const [name, doc] of Object.entries({ privacyMd, termsMd, securityMd })) {
+      expect(doc, name).toContain(`[${CONTACT_EMAIL}](mailto:${CONTACT_EMAIL})`);
+    }
+  });
+
+  it('SECURITY.md keeps private reporting as the first route and says never to use a public issue', () => {
+    expect(securityMd.indexOf('private vulnerability reporting')).toBeLessThan(
+      securityMd.indexOf(CONTACT_EMAIL as string),
+    );
+    expect(securityMd).toContain('Do not put the details of a vulnerability in a public issue.');
+  });
+});
+
+describe('the session-storage word', () => {
+  it('Privacy, PRIVACY.md, the Cookies page and COOKIES.md all say it lives in session storage until the tab closes', async () => {
+    for (const hash of ['#/privacy', '#/cookies']) {
+      const view = await renderApp({ hash });
+      expect(textOf(screen.getByRole('main')), hash).toContain('session storage');
+      view.unmount();
+    }
+    expect(privacyMd).toContain('one more word lives in session storage until you close the tab');
+    expect(cookiesMd).toContain('one word in session storage, which goes when you close the tab');
   });
 });

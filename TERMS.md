@@ -97,4 +97,4 @@ These terms are governed by the laws of the State of Washington, United States, 
 
 ## 14. Contact
 
-Open an issue in the repository, or reach the maintainer through the contact options on their GitHub profile (`Andrew-Chemis`). For security problems, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
+Open an issue in the repository, email [mergescape@andrewchemis.dev](mailto:mergescape@andrewchemis.dev), or reach the maintainer through the contact options on their GitHub profile (`Andrew-Chemis`). For security problems, follow [SECURITY.md](SECURITY.md) and do not open a public issue.

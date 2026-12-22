@@ -370,7 +370,9 @@ A 16×16 pixel sprite in OSRS proportions, drawn at integer scales (Requirement 
 | 4 | **Character** | Progress | D2-style XP bar with exact numbers, 4 skill panels OSRS-style, Vocation, equipped Charms (5 slots), gear tier preview |
 | 5 | **Run Map** | The week | 3-act node map (StS), current node pulsing, boss modifier card, Pledges in play |
 | 6 | **Bestiary** | Collection | Grid of monsters, kill counts, "first seen" |
-| 7 | **Settings** | Trust | Installations list (link to GitHub to add/remove), export JSON, delete character, badge visibility, sound, a line explaining that weeks run on UTC |
+| 7 | **Settings** | Trust | Installations list (link to GitHub to add/remove, "Refresh from GitHub"), export JSON, delete character, badge visibility with a live preview and a Markdown snippet to copy, sound, a line explaining that weeks run on UTC, links to Help, the source and the scoring rules |
+| 7b | **Help** (`#/help`) | Answer the first questions | Public. What earns XP, how long an event takes, why work may not show up, the run, Charms, Pledges, Forge, Expeditions, badge, export and delete, how to report a bug |
+| 7c | **For administrators** (`#/admins`) | Let an organization administrator decide | Public. The two read permissions and three events, what is stored and discarded, that it cannot write, limiting it to chosen repositories, removing it, links to the source and SECURITY.md |
 | 8 | **Share card / Badge** | Growth | `/badge/<login>.svg` (level, renown, vocation) for READMEs; PNG share card |
 
 Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings), bottom tabs on mobile. Dark mode default (dungeon), light "parchment" mode.
@@ -378,14 +380,15 @@ Navigation: left rail on desktop (Town, Log, Character, Map, Bestiary, Settings)
 ### 8.3 Onboarding (first 10 minutes)
 
 1. Sign in with GitHub (one click, read-only scopes shown plainly).
-2. "Install Mergescape on repos you want counted" → GitHub install page → return.
-3. Town shows the character asleep under a tree with the line *"Merge something. I'll wake up."* The tab can be closed.
+2. "Install Mergescape on repos you want counted" → GitHub install page → return. The App's Setup URL is the site's own address, so GitHub sends the browser back with `?setup_action=install`, or `?setup_action=request` when an organization administrator has to approve it first. The client strips both parameters from the address; a request shows "Waiting for an administrator to approve" with a link to the page for administrators, and an install tells a signed-in player to use "Refresh from GitHub", because the list of installs is read at sign-in.
+3. Town shows the character asleep under a tree with the line *"Merge something. I'll wake up."* and a note that Mergescape is watching the repositories and that opening a pull request, reviewing one or merging one wakes the character. The tab can be closed.
 4. First webhook → first Merge Goblin → a jump of 40% or more toward level 2 (an approved merge can reach it), a Common Charm is granted free, the Combat Log row is expanded to teach the scoring.
 5. No email in v1. The GitHub badge in your README is the re-engagement loop.
 
 ### 8.4 Empty, error and edge states
 
-* No installations yet → Town shows the Maintainer pointing at the install button.
+* No installations yet → Town shows the install panel first, above every other panel (the Maintainer pointing at the install button).
+* The game cannot be reached (two background refreshes in a row fail) → a non-blocking notice says what is on screen may be out of date, that work on GitHub still counts, and offers "Try now". One failure is silent; a 401 keeps its own handling (signed out).
 * Event for an un-linked user → silently dropped (counted in metrics, not shown).
 * Webhook replay / duplicate → idempotent on `X-GitHub-Delivery` and on the hash of the signed body; a delivery that failed half way is finished by its redelivery, never credited twice.
 * Private repo → the Combat Log says "in a private repo"; no repository name is stored or fetched for anyone.

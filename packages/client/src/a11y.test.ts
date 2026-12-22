@@ -16,6 +16,10 @@ import type { FixtureVariant } from './lib/fixtures/state';
 import type { WeekSummary } from './lib/types';
 import { renderApp } from './test/helpers';
 
+// An axe run over a whole screen in jsdom takes a second or two on its own and several when the other test
+// files run beside it; the default 5 s limit would then fail a screen that is fine.
+vi.setConfig({ testTimeout: 20_000 });
+
 function describeViolations(violations: Result[]): string {
   return violations
     .map(
@@ -80,6 +84,10 @@ const screens: {
   { name: 'Terms, signed out', hash: '#/terms', api: null },
   { name: 'Cookies', hash: '#/cookies' },
   { name: 'Cookies, signed out', hash: '#/cookies', api: null },
+  { name: 'Help', hash: '#/help' },
+  { name: 'Help, signed out', hash: '#/help', api: null },
+  { name: 'For administrators', hash: '#/admins' },
+  { name: 'For administrators, signed out', hash: '#/admins', api: null },
   { name: 'Not found', hash: '#/nope' },
 ];
 
@@ -257,6 +265,79 @@ describe('axe-core finds no violations on the Cookies page in its other states',
     vi.spyOn(pageControls, 'reload').mockImplementation(() => {});
     await renderApp({ hash: '#/cookies' });
     await fireEvent.click(screen.getByRole('button', { name: 'Clear local data' }));
+    await expectAccessible();
+  });
+});
+
+describe('axe-core finds no violations in the launch states', () => {
+  it('Settings with the badge preview and snippet, and after a refused copy', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', 'https://d111111abcdef8.cloudfront.net');
+    await renderApp({ hash: '#/settings', signInHref: 'https://api.example/auth/login' });
+    await expectAccessible();
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }));
+    await screen.findByText(/would not copy for us/);
+    await expectAccessible();
+  });
+
+  it('Settings with no badge address, and the badge switched off', async () => {
+    vi.stubEnv('VITE_BADGE_ORIGIN', '');
+    await renderApp({ hash: '#/settings', me: { badgePublic: false } });
+    await expectAccessible();
+  });
+
+  it('Settings while waiting for an administrator, and after setup_action=install', async () => {
+    await renderApp({
+      hash: '#/settings',
+      variant: 'noinstall',
+      session: { setupAction: 'request' },
+    });
+    await expectAccessible();
+    document.body.innerHTML = '';
+    await renderApp({
+      hash: '#/settings',
+      variant: 'noinstall',
+      signInHref: 'https://api.example/auth/login',
+      session: { setupAction: 'install' },
+    });
+    await expectAccessible();
+  });
+
+  it('Town waiting for an administrator, and asked to refresh the connection', async () => {
+    await renderApp({ variant: 'noinstall', session: { setupAction: 'request' } });
+    await expectAccessible();
+    document.body.innerHTML = '';
+    await renderApp({
+      variant: 'noinstall',
+      signInHref: 'https://api.example/auth/login',
+      session: { setupAction: 'install' },
+    });
+    await expectAccessible();
+  });
+
+  it('Town, watching, with the unreachable notice up', async () => {
+    const base = createFixtureApi({ now: Date.UTC(2026, 10, 11, 14, 5, 0), variant: 'noevents' });
+    let down = false;
+    const { session } = await renderApp({
+      variant: 'noevents',
+      api: {
+        ...base,
+        async me() {
+          if (down) throw new ApiError(0, 'Could not reach the server.');
+          return base.me();
+        },
+      },
+    });
+    down = true;
+    await session.refresh();
+    await session.refresh();
+    await screen.findByText(/cannot be reached/);
+    await expectAccessible();
+  });
+
+  it('Forge with the equip prompt after a collect', async () => {
+    await renderApp({ hash: '#/forge' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Collect Iron Cape' }));
+    await screen.findByRole('button', { name: 'Equip Iron Cape now' });
     await expectAccessible();
   });
 });

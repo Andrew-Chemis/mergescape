@@ -37,6 +37,7 @@ interface Manifest {
   url: string;
   hook_attributes: { url: string; active: boolean };
   callback_urls: string[];
+  setup_url: string;
   public: boolean;
   request_oauth_on_install: boolean;
   default_permissions: Record<string, string>;
@@ -89,6 +90,11 @@ describe('docs/github-app-manifest.json (Requirement 1.1)', () => {
     expect(stack.Outputs['ApiUrl']).toBeDefined();
   });
 
+  it('sets the Setup URL to the site, which the client reads setup_action from (GitHub ignores it when OAuth is requested on install)', () => {
+    expect(manifest.request_oauth_on_install).toBe(false);
+    expect(manifest.setup_url).toMatch(/^https:\/\/[^/]+\/[^?#]*$/);
+  });
+
   it('is a public App that does not ask for OAuth on install, with only fields GitHub knows', () => {
     expect(manifest.public).toBe(true);
     expect(manifest.request_oauth_on_install).toBe(false);
@@ -102,6 +108,7 @@ describe('docs/github-app-manifest.json (Requirement 1.1)', () => {
         'name',
         'public',
         'request_oauth_on_install',
+        'setup_url',
         'url',
       ].sort(),
     );

@@ -1,13 +1,23 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import { installUrl } from '../lib/api';
+  import { badgeOrigin, installUrl } from '../lib/api';
   import ConnectionNotice from '../lib/components/ConnectionNotice.svelte';
+  import ContactLine from '../lib/components/ContactLine.svelte';
+  import ExtLink from '../lib/components/ExtLink.svelte';
   import Frame from '../lib/components/Frame.svelte';
   import Switch from '../lib/components/Switch.svelte';
   import { consent } from '../lib/consent';
   import { formatInt } from '../lib/format';
   import { prefersReducedMotion } from '../lib/motion';
-  import { exportFileName, timezoneInfo } from '../lib/settings';
+  import {
+    badgeMarkdown,
+    badgeUrl,
+    exportFileName,
+    REPO_URL,
+    SCORER_URL,
+    siteAddress,
+    timezoneInfo,
+  } from '../lib/settings';
   import type { Session } from '../lib/session.svelte';
   import { playCue } from '../lib/sound';
 
@@ -15,9 +25,11 @@
     session: Session;
     /** Present when there is a real session to end. */
     onSignOut?: () => void;
+    /** The api's sign-in URL, which is also how the list of installs is read again. Null without a backend. */
+    signInHref?: string | null;
   }
 
-  let { session, onSignOut }: Props = $props();
+  let { session, onSignOut, signInHref = null }: Props = $props();
 
   const me = $derived(session.me);
   const zone = timezoneInfo();
@@ -36,6 +48,30 @@
       badgeError = result.message;
       // The control follows the profile, which did not change.
       input.checked = !wanted;
+    }
+  }
+
+  // --- Badge, ready to paste -----------------------------------------------------------------------
+  /** Where the badge is served from; null in a build that has none (local runs, forks). */
+  const origin = badgeOrigin();
+  const preview = $derived(me ? badgeUrl(me.login, origin) : null);
+  const snippet = $derived(me ? badgeMarkdown(me.login, origin, siteAddress()) : null);
+  let snippetField = $state<HTMLTextAreaElement | undefined>();
+  let copied = $state<'yes' | 'blocked' | null>(null);
+  let previewFailed = $state(false);
+
+  async function copySnippet() {
+    if (snippet === null) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(snippet);
+      copied = 'yes';
+    } catch {
+      // The browser refused (no permission, or not a secure page): select the text for the player to copy.
+      snippetField?.focus();
+      snippetField?.select();
+      copied = 'blocked';
     }
   }
 
@@ -180,8 +216,19 @@
             </li>
           {/each}
         </ul>
+      {:else if session.setupAction === 'request' && !me.accessStale}
+        <p>
+          <b>Waiting for an administrator to approve.</b> The App is not installed anywhere yet.
+          <a href="#/admins">Send them this page</a> so they can see what they are agreeing to.
+        </p>
       {:else}
         <p>The App is not installed anywhere yet, so nothing can wake your character.</p>
+      {/if}
+      {#if session.setupAction === 'install' && !me.accessStale}
+        <p class="waiting" role="status">
+          GitHub says the App was just installed. Mergescape reads where it is installed when you
+          sign in, so it needs a refresh to see it.
+        </p>
       {/if}
       <p class="row links">
         <a class="btn small primary" href={installUrl()} target="_blank" rel="noopener noreferrer">
@@ -195,11 +242,21 @@
         >
           Manage on GitHub
         </a>
+        {#if signInHref}
+          <a class="btn small" href={signInHref}>Refresh from GitHub</a>
+        {/if}
       </p>
       <p class="dim small">
         Adding or removing repositories happens on GitHub. Uninstalling the App stops its events
         counting at once.
       </p>
+      {#if signInHref}
+        <p class="dim small">
+          Use "Refresh from GitHub" if you were added to an organization's install, or installed the
+          App after you signed in, and this list looks wrong. It signs you in again, which reads
+          where the App is installed. GitHub usually sends you straight back.
+        </p>
+      {/if}
     </section>
 
     <section class="panel" aria-labelledby="badge-heading">
@@ -230,6 +287,64 @@
         </p>
         {#if badgeError}
           <p class="error" role="alert">{badgeError}</p>
+        {/if}
+      </div>
+
+      <div class="block">
+        <h3>Put it in your README</h3>
+        {#if preview && snippet}
+          <p class="dim small">
+            {#if badgePublic}
+              This is your badge, loaded live.
+            {:else}
+              Your badge is off, so this address shows the neutral "unranked" badge. That is how it
+              should look until you turn the badge on above.
+            {/if}
+            Changes can take up to 6 hours to show.
+          </p>
+          <p class="preview">
+            {#if previewFailed}
+              <span class="dim small">The preview did not load. The snippet below still works.</span
+              >
+            {:else}
+              <img
+                src={preview}
+                alt={badgePublic
+                  ? 'Your Mergescape badge, as it appears in a README'
+                  : 'The neutral "unranked" badge, shown because your badge is off'}
+                onerror={() => (previewFailed = true)}
+              />
+            {/if}
+          </p>
+          <label for="badge-markdown">Markdown for your README</label>
+          <textarea
+            id="badge-markdown"
+            class="snippet"
+            readonly
+            rows="3"
+            spellcheck="false"
+            value={snippet}
+            bind:this={snippetField}></textarea>
+          <p class="row">
+            <button type="button" class="btn small" onclick={() => void copySnippet()}>
+              Copy Markdown
+            </button>
+          </p>
+          <div aria-live="polite">
+            {#if copied === 'yes'}
+              <p class="ok">Copied. Paste it into your README.</p>
+            {:else if copied === 'blocked'}
+              <p class="error">
+                Your browser would not copy for us. The text is selected: press Ctrl+C (Cmd+C on a
+                Mac) to copy it.
+              </p>
+            {/if}
+          </div>
+        {:else}
+          <p class="dim small">
+            The badge address is not configured in this build, so there is no preview or snippet
+            here.
+          </p>
         {/if}
       </div>
     </section>
@@ -375,6 +490,13 @@
         <a href="#/terms">Terms</a>
         <a href="#/cookies">Cookies</a>
       </p>
+      <p class="row links">
+        <a href="#/help">Help</a>
+        <a href="#/admins">For administrators</a>
+        <ExtLink href={REPO_URL}>Source code</ExtLink>
+        <ExtLink href={SCORER_URL}>Scoring rules</ExtLink>
+      </p>
+      <ContactLine lead="Contact:" />
     </section>
   {/if}
 </Frame>
@@ -420,6 +542,43 @@
 
   .links {
     gap: 8px 16px;
+  }
+
+  /* Plain links in a row are tap targets of their own: at least 32 px tall, as the small buttons are. */
+  .links :global(a:not(.btn)) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+  }
+
+  .waiting {
+    padding: 8px 12px;
+    border-left: 3px solid var(--gold);
+    background: var(--row);
+  }
+
+  .preview {
+    margin: 8px 0;
+    min-height: 24px;
+  }
+
+  .preview img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .snippet {
+    display: block;
+    width: 100%;
+    max-width: 560px;
+    margin-top: 4px;
+    padding: 6px 10px;
+    border: 2px solid #000;
+    background: var(--track);
+    color: var(--fg);
+    font: 500 13px var(--mono);
+    resize: vertical;
   }
 
   .block {

@@ -4,6 +4,7 @@
   import LevelUpFlash from './lib/components/LevelUpFlash.svelte';
   import NavRail from './lib/components/NavRail.svelte';
   import type { Session } from './lib/session.svelte';
+  import Admins from './routes/Admins.svelte';
   import Bestiary from './routes/Bestiary.svelte';
   import Character from './routes/Character.svelte';
   import CombatLog from './routes/CombatLog.svelte';
@@ -11,6 +12,7 @@
   import Expedition from './routes/Expedition.svelte';
   import Feats from './routes/Feats.svelte';
   import Forge from './routes/Forge.svelte';
+  import Help from './routes/Help.svelte';
   import Landing from './routes/Landing.svelte';
   import NotFound from './routes/NotFound.svelte';
   import Privacy from './routes/Privacy.svelte';
@@ -38,7 +40,8 @@
   let main: HTMLElement | undefined = $state();
   let firstRoute = true;
 
-  // Privacy, Terms and Cookies are plain text that Landing links to, so they open without a session.
+  // Help, For administrators, Privacy, Terms and Cookies are plain text that Landing links to, so they open
+  // without a session.
   const isPublic = $derived(PUBLIC_ROUTES.includes(route.name));
   const signedOut = $derived(session.status === 'signed-out');
   const showLanding = $derived(route.name === 'welcome' || (signedOut && !isPublic));
@@ -83,6 +86,18 @@
     });
   });
 
+  // The notice's button: one more try now, instead of waiting for the next poll.
+  let trying = $state(false);
+
+  async function tryNow() {
+    trying = true;
+    try {
+      await session.refresh();
+    } finally {
+      trying = false;
+    }
+  }
+
   function skipToContent(event: MouseEvent) {
     // A plain `#main` link would change the hash and the router would treat it as a route.
     event.preventDefault();
@@ -105,6 +120,10 @@
         <Privacy from="landing" />
       {:else if route.name === 'cookies'}
         <Cookies from="landing" />
+      {:else if route.name === 'help'}
+        <Help from="landing" />
+      {:else if route.name === 'admins'}
+        <Admins from="landing" />
       {:else}
         <Terms from="landing" />
       {/if}
@@ -115,12 +134,27 @@
     <NavRail current={route.name} />
     <main id="main" tabindex="-1" bind:this={main}>
       <div class="stage">
+        {#if session.unreachable && session.status === 'ready'}
+          <div class="unreachable" role="status">
+            <p>
+              Mergescape cannot be reached right now. What you see may be out of date. Your work on
+              GitHub still counts.
+            </p>
+            <button type="button" class="btn small" disabled={trying} onclick={() => void tryNow()}>
+              Try now
+            </button>
+          </div>
+        {/if}
         {#if route.name === 'privacy'}
           <Privacy from="settings" />
         {:else if route.name === 'terms'}
           <Terms from="settings" />
         {:else if route.name === 'cookies'}
           <Cookies from="settings" />
+        {:else if route.name === 'help'}
+          <Help from="settings" />
+        {:else if route.name === 'admins'}
+          <Admins from="settings" />
         {:else if session.status === 'loading'}
           <Frame {title}>
             <p class="panel" role="status">Waking the dungeon&hellip;</p>
@@ -137,7 +171,7 @@
             </section>
           </Frame>
         {:else if route.name === 'home'}
-          <Town {session} />
+          <Town {session} {signInHref} />
         {:else if route.name === 'log'}
           <CombatLog {session} />
         {:else if route.name === 'character'}
@@ -155,7 +189,7 @@
         {:else if route.name === 'feats'}
           <Feats {session} />
         {:else if route.name === 'settings'}
-          <Settings {session} {onSignOut} />
+          <Settings {session} {onSignOut} {signInHref} />
         {:else if route.name === 'not-found'}
           <NotFound path={route.path} />
         {/if}
@@ -188,6 +222,23 @@
   .stage {
     max-width: 1080px;
     margin: 0 auto;
+  }
+
+  .unreachable {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--gold);
+    background: var(--panel);
+  }
+
+  .unreachable p {
+    margin: 0;
+    flex: 1 1 260px;
   }
 
   .retry {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ContactLine from '../lib/components/ContactLine.svelte';
   import Frame from '../lib/components/Frame.svelte';
   import LegalSection from '../lib/components/LegalSection.svelte';
   import { LEGAL_UPDATED, PROMISES, RESPONSIBLE_PERSON } from '../lib/promises';
@@ -219,7 +220,9 @@
         No tracking cookies, no ads, no analytics and no trackers today. The only cookie is a
         strictly necessary one the server sets for ten minutes while you sign in. Your sign-in
         token, the week the Mogul reveal last played, the last week's summary you dismissed and your
-        choices live in your browser's local storage on this device. See the
+        choices live in your browser's local storage on this device. While you wait for an
+        administrator to approve the App, one more word lives in session storage until you close the
+        tab. See the
         <a href="#/cookies">Cookies</a> page.
       </li>
       <li>
@@ -286,11 +289,13 @@
       Open an issue in the project's repository on GitHub, or reach the maintainer through the
       contact options on their GitHub profile. Please don't put personal data in a public issue.
     </p>
+    <ContactLine lead="Or email" />
   </LegalSection>
 
   <p class="foot dim">
-    Last updated {LEGAL_UPDATED}. See also the <a href="#/terms">Terms</a> and the
-    <a href="#/cookies">Cookies</a> page.
+    Last updated {LEGAL_UPDATED}. See also the <a href="#/terms">Terms</a>, the
+    <a href="#/cookies">Cookies</a> page, <a href="#/help">Help</a> and the page for
+    <a href="#/admins">administrators</a>.
     {#if from === 'settings'}
       <a class="back" href="#/settings">Back to Settings</a>
     {:else}

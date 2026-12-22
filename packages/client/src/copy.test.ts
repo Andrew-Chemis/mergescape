@@ -129,3 +129,57 @@ describe('no real names on any screen (Requirement 7.5)', () => {
     }
   });
 });
+
+describe('the launch pages: Help, For administrators and the new Town and Settings copy', () => {
+  /** Poker words are out of the game's copy (CLAUDE.md); "ante" and "blind" need word edges. */
+  const POKER = /\b(blinds?|antes?|chips?|mult)\b/i;
+  const pages = async () => {
+    const found: { where: string; text: string }[] = [];
+    for (const [hash, api] of [
+      ['#/help', null],
+      ['#/admins', null],
+      ['#/help', undefined],
+      ['#/admins', undefined],
+      ['#/settings', undefined],
+    ] as const) {
+      const view = await renderApp({
+        hash,
+        ...(api === null ? { api: null, signInHref: 'https://api.example/auth/login' } : {}),
+      });
+      found.push({
+        where: `${hash}${api === null ? ' signed out' : ''}`,
+        text: textOf(view.container),
+      });
+      view.unmount();
+    }
+    for (const session of [
+      { setupAction: 'request' as const },
+      { setupAction: 'install' as const },
+    ]) {
+      const view = await renderApp({
+        variant: 'noinstall',
+        session,
+        signInHref: 'https://api.example/auth/login',
+      });
+      found.push({ where: `town ${session.setupAction}`, text: textOf(view.container) });
+      view.unmount();
+    }
+    return found;
+  };
+
+  it('uses no em dash, no poker word and no real name', async () => {
+    const names = namesPattern(['oracle']);
+    for (const { where, text } of await pages()) {
+      expect(text, where).not.toContain('\u2014');
+      expect(text.match(POKER)?.[0], where).toBeUndefined();
+      expect(text.match(names)?.[0], where).toBeUndefined();
+    }
+  });
+
+  it('the watching note on Town uses no setup words, so the game screens stay in the game voice', async () => {
+    await renderApp({ variant: 'noevents' });
+    const note = textOf(screen.getByText(/Mergescape is watching your repositories/));
+    expect(note.match(SETUP_TERMS)?.[0]).toBeUndefined();
+    expect(note.match(SYSTEM_TERMS)?.[0]).toBeUndefined();
+  });
+});

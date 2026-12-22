@@ -17,22 +17,34 @@ const CLIENT = fileURLToPath(new URL('../../client/', import.meta.url));
 const API_URL = 'https://abc123xyz.lambda-url.us-east-1.on.aws/';
 const API_ORIGIN = 'https://abc123xyz.lambda-url.us-east-1.on.aws';
 
-/** Requirement 12.6, with `{api-origin}` filled in. */
-const REQUIREMENT_12_6 = [
-  `default-src 'self'`,
-  `connect-src ${API_ORIGIN}`,
-  `img-src 'self' data:`,
-  `font-src https://fonts.gstatic.com`,
-  `style-src 'self' https://fonts.googleapis.com`,
-].join('; ');
+/** The `BadgeDomain` output is a bare CloudFront domain; the workflow builds the origin from it. */
+const BADGE_ORIGIN = 'https://d111111abcdef8.cloudfront.net';
 
-let outDir = '';
-let html = '';
+/** Requirement 12.6, with `{api-origin}` filled in and `{badge-origin}` added to `img-src` when there is one. */
+function requirement126(badgeOrigin?: string): string {
+  return [
+    `default-src 'self'`,
+    `connect-src ${API_ORIGIN}`,
+    `img-src 'self' data:${badgeOrigin ? ` ${badgeOrigin}` : ''}`,
+    `font-src https://fonts.gstatic.com`,
+    `style-src 'self' https://fonts.googleapis.com`,
+  ].join('; ');
+}
+const REQUIREMENT_12_6 = requirement126();
 
-beforeAll(async () => {
-  outDir = mkdtempSync(join(tmpdir(), 'mergescape-client-'));
-  const previous = process.env['VITE_API_ORIGIN'];
+const outDirs: string[] = [];
+
+/** Builds the client the way `deploy.yml` does, with the given `VITE_BADGE_ORIGIN` (or none). */
+async function buildClient(badgeOrigin?: string): Promise<{ outDir: string; html: string }> {
+  const outDir = mkdtempSync(join(tmpdir(), 'mergescape-client-'));
+  outDirs.push(outDir);
+  const previous = { api: process.env['VITE_API_ORIGIN'], badge: process.env['VITE_BADGE_ORIGIN'] };
   process.env['VITE_API_ORIGIN'] = API_URL;
+  if (badgeOrigin === undefined) {
+    delete process.env['VITE_BADGE_ORIGIN'];
+  } else {
+    process.env['VITE_BADGE_ORIGIN'] = badgeOrigin;
+  }
   try {
     await build({
       root: CLIENT,
@@ -42,20 +54,39 @@ beforeAll(async () => {
       build: { outDir, emptyOutDir: true },
     });
   } finally {
-    if (previous === undefined) {
-      delete process.env['VITE_API_ORIGIN'];
-    } else {
-      process.env['VITE_API_ORIGIN'] = previous;
+    for (const [name, value] of [
+      ['VITE_API_ORIGIN', previous.api],
+      ['VITE_BADGE_ORIGIN', previous.badge],
+    ] as const) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
     }
   }
-  html = readFileSync(join(outDir, 'index.html'), 'utf8');
-});
+  return { outDir, html: readFileSync(join(outDir, 'index.html'), 'utf8') };
+}
+
+let outDir = '';
+let html = '';
+let withBadge = '';
+
+beforeAll(async () => {
+  ({ outDir, html } = await buildClient());
+  ({ html: withBadge } = await buildClient(BADGE_ORIGIN));
+}, 120_000);
 
 afterAll(() => {
-  if (outDir) {
-    rmSync(outDir, { recursive: true, force: true });
+  for (const dir of outDirs) {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** The policy of the `<meta>` tag in a built `index.html`. */
+function policyOf(page: string): string | undefined {
+  return /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"\s*\/?>/.exec(page)?.[1];
+}
 
 describe('the built client (Requirement 12.6)', () => {
   it('carries exactly one CSP meta tag, and its policy is the one the requirement spells out', () => {
@@ -65,6 +96,16 @@ describe('the built client (Requirement 12.6)', () => {
     expect(tags).toHaveLength(1);
     expect(tags[0]?.[1]).toBe(REQUIREMENT_12_6);
     expect(html.match(/Content-Security-Policy/gi)).toHaveLength(2); // the tag and the comment about it
+  });
+
+  it('allows images from the badge origin and nothing more when the build has one (README badge preview)', () => {
+    expect(policyOf(withBadge)).toBe(requirement126(BADGE_ORIGIN));
+    // The badge origin is an image source only: it is not a connection, script or style source.
+    const policy = policyOf(withBadge) ?? '';
+    expect(policy.split(BADGE_ORIGIN)).toHaveLength(2);
+    expect(policy).toContain(`img-src 'self' data: ${BADGE_ORIGIN};`);
+    // Without it the image sources are the page's own and data: URLs only.
+    expect(policyOf(html)).toContain("img-src 'self' data:;");
   });
 
   it('applies the policy before anything that loads a resource', () => {

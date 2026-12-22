@@ -6,7 +6,7 @@ Mergescape reads pull-request metadata from GitHub on behalf of its players, so 
 
 **Please report privately. Do not open a public issue or pull request for a vulnerability.**
 
-Use GitHub's private vulnerability reporting: on the repository page open the **Security** tab, choose **Report a vulnerability** and fill in the advisory form. Only the maintainer and you can see it. If that button is missing, open a public issue that says only "I have a security report, please enable private reporting" and nothing else, and the maintainer will arrange a private channel.
+Use GitHub's private vulnerability reporting: on the repository page open the **Security** tab, choose **Report a vulnerability** and fill in the advisory form. Only the maintainer and you can see it. If you would rather not use GitHub, or that button is missing, email [mergescape@andrewchemis.dev](mailto:mergescape@andrewchemis.dev) instead. Do not put the details of a vulnerability in a public issue.
 
 A useful report has:
 

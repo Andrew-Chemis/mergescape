@@ -1,5 +1,6 @@
 <script lang="ts">
   import { MOGUL_DISCLAIMER } from '@mergescape/shared';
+  import ContactLine from '../lib/components/ContactLine.svelte';
   import Frame from '../lib/components/Frame.svelte';
   import LegalSection from '../lib/components/LegalSection.svelte';
   import { LEGAL_UPDATED } from '../lib/promises';
@@ -151,11 +152,12 @@
       Open an issue in the project's repository on GitHub, or reach the maintainer through the
       contact options on their GitHub profile.
     </p>
+    <ContactLine lead="Or email" />
   </LegalSection>
 
   <p class="foot dim">
     Last updated {LEGAL_UPDATED}. See also the <a href="#/privacy">Privacy</a> and
-    <a href="#/cookies">Cookies</a> pages.
+    <a href="#/cookies">Cookies</a> pages, and <a href="#/help">Help</a>.
     {#if from === 'settings'}
       <a class="back" href="#/settings">Back to Settings</a>
     {:else}

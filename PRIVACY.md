@@ -136,7 +136,7 @@ If you sign in later and delete your data, your id is taken off every record we 
 
 ## Cookies and local storage
 
-Mergescape sets **no tracking cookies**; the only cookie is a strictly necessary one the server sets for ten minutes while you sign in. It keeps four small items in your browser's local storage on this device: your sign-in token, the week for which the Mogul reveal last played, the last week's summary you dismissed, and your choices (analytics and sound). The exact list, how to clear them, and what GitHub's own cookies do while you sign in are on the Cookies page (`#/cookies` in the client, and [COOKIES.md](COOKIES.md)).
+Mergescape sets **no tracking cookies**; the only cookie is a strictly necessary one the server sets for ten minutes while you sign in. It keeps four small items in your browser's local storage on this device: your sign-in token, the week for which the Mogul reveal last played, the last week's summary you dismissed, and your choices (analytics and sound). While you wait for an administrator to approve the App, one more word lives in session storage until you close the tab. The exact list, how to clear them, and what GitHub's own cookies do while you sign in are on the Cookies page (`#/cookies` in the client, and [COOKIES.md](COOKIES.md)).
 
 ## Future analytics
 
@@ -163,7 +163,7 @@ If you put the Mergescape badge in a README, it is a **public image**: anyone wh
 
 ## Contact
 
-Open an issue in the repository, or reach the maintainer through the contact options on their GitHub profile (`Andrew-Chemis`). Please do not put personal data in a public issue. For a security problem, follow [SECURITY.md](SECURITY.md).
+Open an issue in the repository, email [mergescape@andrewchemis.dev](mailto:mergescape@andrewchemis.dev), or reach the maintainer through the contact options on their GitHub profile (`Andrew-Chemis`). Please do not put personal data in a public issue. For a security problem, follow [SECURITY.md](SECURITY.md).
 
 ## Changes
 

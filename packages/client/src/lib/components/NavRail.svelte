@@ -8,6 +8,8 @@
 
   let { current }: Props = $props();
 
+  const SETTINGS_PAGES: readonly RouteName[] = ['privacy', 'terms', 'cookies', 'help', 'admins'];
+
   // The daily loop first (Town, the trip out, the Forge), then who you are, then the weekly run and the log.
   const items = [
     { name: 'home', href: '#/', label: 'Town', glyph: 'T' },
@@ -22,10 +24,9 @@
     { name: 'settings', href: '#/settings', label: 'Settings', glyph: 'S' },
   ] as const;
 
-  // Privacy, Terms and Cookies are reached from Settings, so Settings stays marked while they are open.
-  const active = $derived(
-    current === 'privacy' || current === 'terms' || current === 'cookies' ? 'settings' : current,
-  );
+  // Help, For administrators, Privacy, Terms and Cookies are reached from Settings, so Settings stays
+  // marked while they are open.
+  const active = $derived(SETTINGS_PAGES.includes(current) ? 'settings' : current);
 
   // Ten tabs do not fit across a phone, so the bottom bar scrolls sideways. Keep the current tab in view.
   let list: HTMLUListElement | undefined = $state();
