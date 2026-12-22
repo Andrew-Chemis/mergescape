@@ -5,8 +5,9 @@
  *   node tools/github-app/create.mjs            # opens a page on http://localhost:8787, press the button there
  *
  * Nobody copies a secret by hand: GitHub returns the private key, the client secret and the webhook secret to
- * this process once, and they go straight to SSM as SecureStrings. None of them is printed, written to disk
- * or passed as a command argument. The app's permissions and events come from docs/github-app-manifest.json.
+ * this process once, and they go straight to SSM as SecureStrings. None of them is printed or passed as a
+ * command argument. The AWS CLI cannot read JSON from a pipe, so each one is handed over in a file only this
+ * user can read, in memory (/dev/shm) where the system has it, and removed right after the call. The app's permissions and events come from docs/github-app-manifest.json.
  *
  * Needs: Node 22, the AWS CLI signed in with access to the stack's account, and `gh` for the APP_SLUG variable.
  * Environment (all optional): AWS_PROFILE, AWS_REGION (us-east-1), SSM_PREFIX (/mergescape),
@@ -16,8 +17,10 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const env = process.env;
 const REGION = env.AWS_REGION ?? 'us-east-1';
@@ -30,10 +33,10 @@ const PORT = Number(env.PORT ?? 8787);
 const API = env.GITHUB_API ?? 'https://api.github.com';
 const SELF = `http://localhost:${PORT}`;
 
-function run(command, args, input) {
-  const result = spawnSync(command, args, { encoding: 'utf8', input });
+function run(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
   if (result.status !== 0) {
-    // stderr of `aws` and `gh` names the problem and never repeats stdin.
+    // stderr of `aws` and `gh` names the problem, not the values.
     throw new Error(
       `${command} ${args.slice(0, 2).join(' ')} failed: ${result.stderr ?? result.error}`,
     );
@@ -41,18 +44,18 @@ function run(command, args, input) {
   return result.stdout.trim();
 }
 
-const aws = (args, input) => run('aws', [...args, '--region', REGION, '--output', 'json'], input);
+const aws = (args) => run('aws', [...args, '--region', REGION, '--output', 'json']);
 
 function putSecret(name, value, overwrite) {
-  aws(
-    ['ssm', 'put-parameter', '--cli-input-json', 'file:///dev/stdin'],
-    JSON.stringify({
-      Name: `${PREFIX}/${name}`,
-      Type: 'SecureString',
-      Value: value,
-      Overwrite: overwrite,
-    }),
-  );
+  const directory = mkdtempSync(join(existsSync('/dev/shm') ? '/dev/shm' : tmpdir(), 'mergescape-'));
+  const file = join(directory, 'parameter.json');
+  const input = { Name: `${PREFIX}/${name}`, Type: 'SecureString', Value: value, Overwrite: overwrite };
+  try {
+    writeFileSync(file, JSON.stringify(input), { mode: 0o600 });
+    aws(['ssm', 'put-parameter', '--cli-input-json', `file://${file}`]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 function existingSecrets() {
