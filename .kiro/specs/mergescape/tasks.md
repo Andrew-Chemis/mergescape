@@ -193,7 +193,7 @@ Conventions for the implementer:
   - _Requirements: 12.1, 12.2, 12.7_
   - Verify: `cdk synth` succeeds; assertions tests green; cfn-lint and checkov clean on the synthesized template; `pnpm lint/typecheck/test/build` green.
 
-- [ ] 26. **[v1.5]** Gameplay loop pass (2026-12-22)
+- [x] 26. **[v1.5]** Gameplay loop pass (2026-12-22)
   - Act targets from past weekly work (`round(Points × Power)`) at 40%, 65% and 90%; a Boss-act Mogul's modifier on for the whole Boss fight, with the calendar act windows removed; Run Map lanes derived from the targets.
   - Zone exponent 1.25 (1.30 with Overclock); Tidy counts self-merged PRs; region Renown gates 0, 2, 5, 9, 14, 20, 28, 38 with Silver and Dragon unlocks to match; Oracle only reveals next week's Boss; the first Mogul is never The Founder.
   - These replace the numbers and the Boss act window named in tasks 2, 12, 13, 14 and 20.
