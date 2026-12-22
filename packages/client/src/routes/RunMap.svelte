@@ -39,7 +39,7 @@
   const mogul = $derived(week ? mogulDefinition(week.mogul) : null);
   const nextMogul = $derived(week?.nextMogul ? mogulDefinition(week.nextMogul) : null);
   const kills = $derived(
-    week ? weekKills(session.entries, week.weekKey, week.mogul, week.targets) : null,
+    week ? weekKills(session.entries, week.weekKey, week.mogul, week.targets, week.weeklyXp) : null,
   );
   const left = $derived(week ? daysLeft(week.weekKey, session.now) : null);
   const bossCleared = $derived(week?.clearedActs.includes('boss') ?? false);

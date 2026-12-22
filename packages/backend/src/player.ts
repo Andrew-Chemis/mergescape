@@ -1,18 +1,20 @@
 import {
+  actAfter,
   createPlayerState,
   featBonusFor,
   forgeOf,
   loadoutOf,
+  playerWithRun,
   satchelOf,
   zoneExponentFor,
 } from '@mergescape/shared';
-import type { PlayerState, RunState } from '@mergescape/shared';
+import type { ActId, PlayerState, RunState } from '@mergescape/shared';
 import type { ProfileItem, ProfilePatch, WeekScorerState } from './db';
 
 /**
  * The scorer's view of a stored profile: everything the profile persists. The week-scoped part (the
  * played Pledges and their progress, the Leather Jacket chain, Loaded Dice) comes from the run, through
- * `playerWithRun` after `runWithScorerState`.
+ * `scorerPlayer` after `runWithScorerState`.
  */
 export function toPlayerState(profile: ProfileItem): PlayerState {
   const base = createPlayerState(profile.id);
@@ -76,6 +78,24 @@ export function runWithScorerState(run: RunState, profile: ProfileItem): RunStat
     pledgesCompleted: state.pledgesCompleted,
     loadedDiceUsed: state.loadedDiceUsed,
   };
+}
+
+/** The name an Act clear is paid under, recorded in the profile's `acts_paid`. */
+export function actClearName(weekKey: string, act: ActId): string {
+  return `${weekKey}:${act}`;
+}
+
+/**
+ * The player as the scorer sees them in `run`. An Act clear is paid on the profile before the week moves
+ * on, so an act that is already paid counts as cleared here: an event loaded between the two writes is
+ * scored in the next act, not under the old act's rules.
+ */
+export function scorerPlayer(profile: ProfileItem, run: RunState): PlayerState {
+  const paid = run.act !== null && profile.actsPaid.includes(actClearName(run.weekKey, run.act));
+  return playerWithRun(
+    toPlayerState(profile),
+    paid ? { ...run, act: actAfter(run.act, Infinity, run.targets) } : run,
+  );
 }
 
 /** The week-scoped scorer state of `player`, stamped with the week it belongs to. */

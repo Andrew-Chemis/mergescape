@@ -7,7 +7,7 @@
 import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DELIVERY_LEASE_MS, DELIVERY_TTL_SECONDS } from '../src/db';
-import { ensureRun } from '../src/runs';
+import { ensureRun, loadCurrent } from '../src/runs';
 import { makeIngestHarness, SEED, START } from './harness';
 import type { Harness } from './harness';
 import { auditSchema, TABLE_NAME } from './support';
@@ -238,6 +238,10 @@ describe('an Act clear', () => {
     expect(paid).toBeGreaterThanOrEqual(20);
     expect((await week(h))?.run.act).toBe('scout');
     expect((await h.db.getProfile(AUTHOR_ID, true))?.actsPaid).toEqual(['2026-46:scout']);
+    // An event loaded now is scored in the act that follows, although the week has not moved on.
+    const between = await loadCurrent({ db: h.db, now: START, newSeed: () => SEED }, AUTHOR_ID);
+    expect(between?.run.act).toBe('scout');
+    expect(between?.player.week.act).toBe('raid');
 
     vi.restoreAllMocks();
     expect((await h.handler(event)).statusCode).toBe(200);

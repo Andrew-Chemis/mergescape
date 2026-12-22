@@ -44,12 +44,11 @@
  * completes. Every rule is a shared pure function; the callers only choose which one (`plan`), and this
  * module orders the writes.
  */
-import { playerWithRun } from '@mergescape/shared';
 import type { PlayerState } from '@mergescape/shared';
 import type { Db, ProfilePatch, WeekFields, WeekItem, WeekPatch } from './db';
 import type { Logger } from './log';
 import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
-import { runWithScorerState, toPlayerState } from './player';
+import { runWithScorerState, scorerPlayer } from './player';
 import {
   applyFields,
   MAX_APPLIED_REQUESTS,
@@ -282,7 +281,7 @@ async function writeProfile<P extends object>(
     if (fresh.appliedRequests.includes(requestId)) {
       return { final, wrote: false, replay: true };
     }
-    const player = playerWithRun(toPlayerState(fresh), runWithScorerState(current.run, fresh));
+    const player = scorerPlayer(fresh, runWithScorerState(current.run, fresh));
     const again = spec.plan(player, current);
     if (!again.ok) {
       return { status: again.status, error: again.error };

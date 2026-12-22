@@ -29,7 +29,6 @@ import {
   isoWeekKey,
   levelFor,
   MEDIAN_WEEKS,
-  playerWithRun,
   recordWorldEvent,
   score,
   startRun,
@@ -45,7 +44,7 @@ import type {
 import type { Db, EventRow, ProfileItem, ProfilePatch, WeekItem } from './db';
 import { applyFeats, writeFeats } from './feat-flow';
 import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
-import { depthPatch, runWithScorerState, toPlayerState } from './player';
+import { depthPatch, runWithScorerState, scorerPlayer, toPlayerState } from './player';
 import { PENDING_TTL_MS, settleLocks } from './requests';
 import { vocationFor } from './vocation';
 import { weekStartMs, weeksBetween } from './weeks';
@@ -289,7 +288,7 @@ export async function ensureRun(ctx: RunContext, userId: number): Promise<Rolled
 /** A player as the scorer and the endpoints see the stored `profile` and `week`. */
 export function currentOf(profile: ProfileItem, week: WeekItem): Current {
   const run = runWithScorerState(week.run, profile);
-  return { profile, week, run, player: playerWithRun(toPlayerState(profile), run) };
+  return { profile, week, run, player: scorerPlayer(profile, run) };
 }
 
 /**
@@ -320,7 +319,7 @@ export async function loadCurrent(ctx: RunContext, userId: number): Promise<Curr
       return RETRY;
     }
     const run = runWithScorerState(week.run, profile);
-    const base = playerWithRun(toPlayerState(profile), run);
+    const base = scorerPlayer(profile, run);
     // The week served can be newer than the request's clock (see `ensureRun`); what the clock decides about
     // it (the Board, the Pledge window) is decided at the earliest from the week's own start, so a request
     // from just before Monday cannot auto-play the hand that was drawn just after it.

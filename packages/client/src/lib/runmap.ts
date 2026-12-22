@@ -6,7 +6,7 @@
  * A kill belongs to the act the run was on when it was scored. Rows do not store the act, so it is worked
  * out again from the rows themselves and the run's targets, by the same rule that clears an act.
  */
-import { actAfter, DAY_MS, isMogulId, WEEK_MS, weekKeyStartMs } from '@mergescape/shared';
+import { ACT_IDS, actAfter, DAY_MS, isMogulId, WEEK_MS, weekKeyStartMs } from '@mergescape/shared';
 import type { ActId, MogulId, MonsterId } from '@mergescape/shared';
 import type { LogEntry } from './types';
 
@@ -61,14 +61,18 @@ export interface WeekKills {
  * own kills are counted, not drawn, because the Boss node stands for them.
  *
  * The act is the one current when the row was scored: walking the week oldest first, a row belongs to the
- * current act, then its XP is added and `actAfter` says whether the act cleared. The weekly streak's XP does not count towards a week. Rows after the Boss is beaten
- * stay in the Boss act. `entries` must hold every row of the week for this to be exact.
+ * current act, then its XP is added and `actAfter` says whether the act cleared. The weekly streak's XP does
+ * not count towards a week. Rows after the Boss is beaten stay in the Boss act.
+ *
+ * `entries` may lack the oldest rows of the week (the log loads a page at a time). What `weeklyXp` holds
+ * beyond the loaded rows was earned before them, so the walk starts from there.
  */
 export function weekKills(
   entries: readonly LogEntry[],
   weekKey: string,
   mogul: MogulId | null,
   targets: Readonly<Record<ActId, number>>,
+  weeklyXp: number,
 ): WeekKills {
   const nodes: Record<ActId, MapNode[]> = { scout: [], raid: [], boss: [] };
   const start = weekKeyStartMs(weekKey);
@@ -85,12 +89,16 @@ export function weekKills(
     })
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
+  const loadedXp = inWeek.reduce((sum, entry) => sum + entry.xp, 0);
+  let runningXp = Math.max(0, weeklyXp - loadedXp);
   let current: ActId | null = 'scout';
-  let weeklyXp = 0;
+  for (let i = 0; i < ACT_IDS.length; i += 1) {
+    current = actAfter(current, runningXp, targets);
+  }
   for (const entry of inWeek) {
     const act: ActId = current ?? 'boss';
-    weeklyXp += entry.xp;
-    current = actAfter(current, weeklyXp, targets);
+    runningXp += entry.xp;
+    current = actAfter(current, runningXp, targets);
     const monster = entry.monster;
     if (monster === null) {
       continue;

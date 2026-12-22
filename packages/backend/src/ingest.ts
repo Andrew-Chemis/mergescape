@@ -84,7 +84,7 @@ import type { Logger } from './log';
 import type { MetricName, Metrics } from './metrics';
 import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
 import { buildPRState } from './pr-state';
-import { depthPatch, scorerStateOf, toPlayerState } from './player';
+import { actClearName, depthPatch, scorerStateOf, toPlayerState } from './player';
 import { loadCurrent } from './runs';
 import type { RunContext } from './runs';
 import { randomSeed } from './seed';
@@ -490,7 +490,7 @@ async function creditWeek(
       gold: cleared.player.gold - after.gold,
       renown: cleared.clear.renown - after.renown,
     },
-    `${weekKey}:${act}`,
+    actClearName(weekKey, act),
   );
   if (paid === 'gone') {
     return;
