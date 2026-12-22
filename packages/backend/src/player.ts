@@ -7,6 +7,7 @@ import {
   zoneExponentFor,
 } from '@mergescape/shared';
 import type { PlayerState, RunState } from '@mergescape/shared';
+import { OLD_COIN_ID } from './badge';
 import type { ProfileItem, ProfilePatch, WeekScorerState } from './db';
 
 /**
@@ -115,9 +116,6 @@ export function shopPatch(before: PlayerState, after: PlayerState): ProfilePatch
   return patch;
 }
 
-/** The id of the Feat whose coin the badge shows. */
-export const OLD_COIN_FEAT = 'the-old-coin';
-
 /**
  * The profile fields an expedition, Forge, gear, Feat or pack action changed between two states of the same
  * player: the satchel, the latest expedition, the inventory and worn gear, pets, Charm packs, the Forge, Feats
@@ -152,7 +150,7 @@ export function depthPatch(before: PlayerState, after: PlayerState): ProfilePatc
   }
   if (!same(after.feats.unlocked, before.feats.unlocked)) {
     patch.featsUnlocked = after.feats.unlocked;
-    patch.oldCoin = after.feats.unlocked.includes(OLD_COIN_FEAT);
+    patch.oldCoin = after.feats.unlocked.includes(OLD_COIN_ID);
   }
   if (!same(after.titles, before.titles)) {
     patch.titles = after.titles ?? [];

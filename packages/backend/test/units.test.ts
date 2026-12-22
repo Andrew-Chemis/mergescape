@@ -1,20 +1,47 @@
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import type { GetParameterCommandOutput } from '@aws-sdk/client-ssm';
+import { PACK_PLEDGES } from '@mergescape/shared';
+import type { RunState } from '@mergescape/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config';
 import { VersionConflictError } from '../src/db';
 import type { PRBundle } from '../src/db';
+import { freePackOptions } from '../src/free-pack';
 import { header, json, rawBody, redirect } from '../src/http';
 import { loginPk, userIdFromPk, userPk } from '../src/keys';
 import { createLogger } from '../src/log';
 import { createEmfMetrics, createRecordingMetrics } from '../src/metrics';
-import { MAX_ATTEMPTS, RETRY, versionedWrite, withVersionRetry } from '../src/optimistic';
+import {
+  AGAIN,
+  DEFAULT_BUDGET,
+  RETRY,
+  SCORING_BUDGET,
+  versionedWrite,
+  waitAllowance,
+  withVersionRetry,
+} from '../src/optimistic';
+import type { RetryBudget, RetryClock } from '../src/optimistic';
 import { buildPRState } from '../src/pr-state';
 import { createSecrets, SECRET_CACHE_MS, SecretUnavailableError } from '../src/secrets';
 import type { SsmLike } from '../src/secrets';
 import { verifyWebhookSignature } from '../src/signature';
 import { displayWeekKey, weeksBetween } from '../src/weeks';
 import { delivery, sign } from './webhooks';
+
+describe('the free Raid pack', () => {
+  it('never offers an upgraded Pledge, whatever the week seed (those come from upgrading a card)', () => {
+    const offered = new Set<string>();
+    for (let shopSeed = 0; shopSeed < 2_000; shopSeed += 1) {
+      const options = freePackOptions({ shopSeed } as RunState);
+      expect(options).toHaveLength(3);
+      for (const pledge of options) {
+        expect(pledge.upgraded, `seed ${shopSeed} offers ${pledge.id}`).toBe(false);
+        offered.add(pledge.id);
+      }
+    }
+    expect([...offered].sort()).toEqual(PACK_PLEDGES.map((pledge) => pledge.id).sort());
+  });
+});
 
 describe('verifyWebhookSignature', () => {
   const body = Buffer.from('{"hello":"world"}');
@@ -307,9 +334,9 @@ describe('buildPRState', () => {
         { reviewerId: 99, reviewerIsBot: true, state: 'APPROVED', submittedAt: 'e' },
       ],
       inline: [
-        { reviewerId: 20, count: 1 },
-        { reviewerId: 20, count: 1 },
-        { reviewerId: 22, count: 1 },
+        { reviewerId: 20, count: 1, counted: [] },
+        { reviewerId: 20, count: 1, counted: [] },
+        { reviewerId: 22, count: 1, counted: [] },
       ],
     };
     const state = buildPRState(bundle, facts, 14);
@@ -442,17 +469,108 @@ describe('optimistic retries', () => {
       tries += 1;
       return Promise.resolve(RETRY);
     };
-    expect(await withVersionRetry(attempt, 2)).toBe(RETRY);
+    expect(await withVersionRetry(attempt, { ...DEFAULT_BUDGET, attempts: 2 })).toBe(RETRY);
     expect(tries).toBe(2);
     tries = 0;
     expect(await withVersionRetry(attempt)).toBe(RETRY);
-    expect(tries).toBe(MAX_ATTEMPTS);
-    expect(MAX_ATTEMPTS).toBe(6);
+    expect(tries).toBe(DEFAULT_BUDGET.attempts);
+    expect(DEFAULT_BUDGET.attempts).toBe(6);
   });
 
   it('treats a lost version check as false and lets every other error through', async () => {
     expect(await versionedWrite(() => Promise.resolve())).toBe(true);
     expect(await versionedWrite(() => Promise.reject(new VersionConflictError()))).toBe(false);
     await expect(versionedWrite(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+  });
+});
+
+describe('the waits between optimistic-lock tries', () => {
+  /** A clock that only records what it was asked to wait; `jitter` is what every draw returns. */
+  function recording(jitter: number): RetryClock & { waits: number[] } {
+    const waits: number[] = [];
+    return {
+      waits,
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+      random: () => jitter,
+    };
+  }
+  const lose = (): Promise<typeof RETRY> => Promise.resolve(RETRY);
+  const ceilings = async (budget: RetryBudget): Promise<number[]> => {
+    const clock = recording(1);
+    await withVersionRetry(lose, budget, clock);
+    return clock.waits;
+  };
+
+  it('does not wait before the first try or after the one that settles', async () => {
+    const clock = recording(1);
+    expect(await withVersionRetry(() => Promise.resolve('done'), DEFAULT_BUDGET, clock)).toBe(
+      'done',
+    );
+    expect(clock.waits).toEqual([]);
+    let tries = 0;
+    await withVersionRetry(
+      () => Promise.resolve(++tries < 3 ? RETRY : 'done'),
+      DEFAULT_BUDGET,
+      clock,
+    );
+    expect(clock.waits).toHaveLength(2);
+  });
+
+  it('does not wait after AGAIN, and doubles the ceiling with the races lost, not the tries', async () => {
+    const clock = recording(1);
+    const outcomes = [AGAIN, RETRY, AGAIN, AGAIN, RETRY, RETRY] as const;
+    let tries = 0;
+    const settled = await withVersionRetry(
+      () => Promise.resolve(outcomes[tries++] ?? 'done'),
+      { ...DEFAULT_BUDGET, attempts: 7 },
+      clock,
+    );
+    expect(settled).toBe('done');
+    expect(tries).toBe(7);
+    expect(clock.waits).toEqual([20, 40, 80]);
+  });
+
+  it('counts AGAIN as a try, and answers RETRY when the tries run out on it', async () => {
+    const clock = recording(1);
+    let tries = 0;
+    const again = (): Promise<typeof AGAIN> => {
+      tries += 1;
+      return Promise.resolve(AGAIN);
+    };
+    expect(await withVersionRetry(again, DEFAULT_BUDGET, clock)).toBe(RETRY);
+    expect(tries).toBe(DEFAULT_BUDGET.attempts);
+    expect(clock.waits).toEqual([]);
+  });
+
+  it('doubles the ceiling up to the cap, and waits once less than it tries before giving up', async () => {
+    expect(await ceilings(DEFAULT_BUDGET)).toEqual([20, 40, 80, 160, 250]);
+    expect(await ceilings({ ...DEFAULT_BUDGET, attempts: 2 })).toEqual([20]);
+    expect(await ceilings(SCORING_BUDGET)).toEqual([
+      25, 50, 100, 200, 400, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500,
+    ]);
+    expect((await ceilings(SCORING_BUDGET)).reduce((sum, ms) => sum + ms, 0)).toBe(5_775);
+    expect(await withVersionRetry(lose, DEFAULT_BUDGET, recording(0))).toBe(RETRY);
+  });
+
+  it('draws each wait between nothing and its ceiling (full jitter)', async () => {
+    for (const [jitter, waits] of [
+      [0, [0, 0, 0, 0, 0]],
+      [0.5, [10, 20, 40, 80, 125]],
+    ] as const) {
+      const clock = recording(jitter);
+      await withVersionRetry(lose, DEFAULT_BUDGET, clock);
+      expect(clock.waits).toEqual(waits);
+    }
+  });
+
+  it('shares one allowance of waiting between every loop that uses the same clock', async () => {
+    const clock = recording(1);
+    const shared = waitAllowance(100, clock);
+    await withVersionRetry(lose, DEFAULT_BUDGET, shared);
+    await withVersionRetry(lose, { ...DEFAULT_BUDGET, attempts: 3 }, shared);
+    expect(clock.waits).toEqual([20, 40, 40, 0, 0, 0, 0]);
   });
 });

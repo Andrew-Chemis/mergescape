@@ -113,3 +113,26 @@ describe('when the player is already signed in', () => {
     expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
   });
 });
+
+describe('when the page runs on demo data', () => {
+  afterEach(() => {
+    vi.doUnmock('./lib/fixtures/api');
+  });
+
+  it('?fixture=1 opens Town without asking the api', async () => {
+    const fetchFn = stubbedApi();
+    vi.stubGlobal('fetch', fetchFn);
+    await boot('?fixture=1');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Town'));
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('says so on Landing when the demo data cannot be loaded', async () => {
+    vi.doMock('./lib/fixtures/api', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    await boot('?fixture=1');
+    expect((await screen.findByRole('status')).textContent).toContain('demo data did not load');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Mergescape');
+  });
+});

@@ -12,9 +12,11 @@ import type { LogEntry } from '../types';
 import { createFixtureApi } from './api';
 import {
   fixtureCharm,
+  fixtureFreePackOptions,
   fixtureInstallations,
   fixtureLogEntries,
   fixtureMe,
+  fixturePackOptions,
   FIXTURE_PAGE_SIZE,
   FIXTURE_WEEKLY_XP,
   pageOf,
@@ -333,6 +335,13 @@ describe('fixture run, shop, Pledges and Bestiary (docs/api-contract.md shapes)'
       fixtureMe(NOW, 'active', { freePack: 'pledge', freePackOptions: null }).week?.freePackOptions,
     ).toBeNull();
     expect(fixtureMe(NOW).week?.freePackOptions).toBeNull();
+  });
+
+  it('never puts an upgraded Pledge in a pack, on the shelf, after re-rolls or free', () => {
+    const packs = Array.from({ length: 20 }, (_, seed) => fixturePackOptions('pledge', seed));
+    for (const option of [...packs.flat(), ...fixtureFreePackOptions()]) {
+      expect(option.kind === 'pledge' && option.pledge.upgraded).toBe(false);
+    }
   });
 });
 

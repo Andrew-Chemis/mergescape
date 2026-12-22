@@ -100,7 +100,10 @@
         <b>Pull request and review records:</b> until you delete everything, when the records only you
         appear in go too.
       </li>
-      <li><b>Webhook delivery ids:</b> 7 days. <b>Sign-in codes:</b> 10 minutes.</li>
+      <li>
+        <b>Webhook delivery ids:</b> 7 days; those noted on a pull request record stay as long as
+        that record does. <b>Sign-in codes:</b> 10 minutes.
+      </li>
       <li><b>Sign-in sessions:</b> 7 days. <b>Server logs:</b> 14 days, errors only.</li>
       <li><b>The public badge:</b> up to 6 hours in caches after a change.</li>
     </ul>

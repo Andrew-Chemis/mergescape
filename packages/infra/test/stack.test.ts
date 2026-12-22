@@ -109,7 +109,7 @@ const API_TABLE_ACTIONS = [
 const FUNCTIONS = {
   ingest: {
     tableActions: INGEST_TABLE_ACTIONS,
-    concurrency: 10,
+    concurrency: 40,
     logGroup: '/aws/lambda/mergescape-prod-ingest',
     timeout: 10,
     // Table access, SSM and KMS.

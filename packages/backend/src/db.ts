@@ -19,6 +19,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import {
+  CAPS,
   DAY_MS,
   emptySatchel,
   emptySkillXp,
@@ -58,6 +59,9 @@ import type { Vocation } from './api-types';
 import {
   EVENT_SK_PREFIX,
   GITHUB_LOGIN,
+  INLINE_SK_PREFIX,
+  REVIEW_SK_PREFIX,
+  assertToken,
   deliveryKey,
   eventKey,
   expeditionKey,
@@ -340,10 +344,12 @@ export interface ReviewItem {
   submittedAt: string;
 }
 
-/** One scored inline comment kept on the PR; the sum per reviewer feeds the cap. */
+/** A reviewer's counted inline comments on the PR, one record per reviewer; feeds the cap. */
 export interface InlineItem {
   reviewerId: number;
   count: number;
+  /** The delivery ids counted, in order: a delivery's place in the list is its rank. */
+  counted: string[];
 }
 
 /** Everything stored under one `PR#<repo>#<number>` partition. */
@@ -487,7 +493,7 @@ function referencesOnly(items: readonly Attrs[], userId: number): boolean {
     const actors =
       sk === 'META'
         ? [item.author_id, ...(item.merged_by_id === undefined ? [] : [item.merged_by_id])]
-        : sk.startsWith('REVIEW#') || sk.startsWith('INLINE#')
+        : sk.startsWith(REVIEW_SK_PREFIX) || sk.startsWith(INLINE_SK_PREFIX)
           ? [item.reviewer_id]
           : [];
     for (const id of actors) {
@@ -733,6 +739,8 @@ export interface UpdateOps {
   remove?: readonly string[];
   /** `DELETE attr :v` (remove elements from a set) */
   deleteFrom?: Attrs;
+  /** `SET attr = list_append(if_not_exists(attr, []), :v)` (add to the end of a list, in order) */
+  append?: Readonly<Record<string, readonly unknown[]>>;
 }
 
 /** A condition with its own placeholders, which must not start with `#a` or `:a` (those are the update's). */
@@ -785,6 +793,10 @@ function buildUpdate(ops: UpdateOps): {
   for (const [attribute, value] of Object.entries(ops.setIfAbsent ?? {})) {
     const ref = nameRef(attribute);
     sets.push(`${ref} = if_not_exists(${ref}, ${valueRef(value)})`);
+  }
+  for (const [attribute, entries] of Object.entries(ops.append ?? {})) {
+    const ref = nameRef(attribute);
+    sets.push(`${ref} = list_append(if_not_exists(${ref}, ${valueRef([])}), ${valueRef(entries)})`);
   }
   const adds = Object.entries(ops.add ?? {}).map(
     ([attribute, value]) => `${nameRef(attribute)} ${valueRef(value)}`,
@@ -964,7 +976,13 @@ export class Db {
     ops: UpdateOps,
     condition?: ConditionSpec,
   ): Promise<Attrs | undefined> {
-    assertItemAllowed(kind, { ...ops.set, ...ops.setIfAbsent, ...ops.add, ...ops.deleteFrom });
+    assertItemAllowed(kind, {
+      ...ops.set,
+      ...ops.setIfAbsent,
+      ...ops.add,
+      ...ops.deleteFrom,
+      ...ops.append,
+    });
     assertAttributesAllowed(kind, ops.remove ?? []);
     const built = buildUpdate(ops);
     const { names, values } = mergeCondition(built, condition);
@@ -1441,7 +1459,7 @@ export class Db {
       const sk = String(item.SK);
       if (sk === 'META') {
         bundle.meta = toPRMeta(item);
-      } else if (sk.startsWith('REVIEW#')) {
+      } else if (sk.startsWith(REVIEW_SK_PREFIX)) {
         const state = str(item, 'state');
         if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'COMMENTED') {
           bundle.reviews.push({
@@ -1451,10 +1469,11 @@ export class Db {
             submittedAt: str(item, 'submitted_at') ?? '',
           });
         }
-      } else if (sk.startsWith('INLINE#')) {
+      } else if (sk.startsWith(INLINE_SK_PREFIX)) {
         bundle.inline.push({
           reviewerId: num(item, 'reviewer_id', 0),
-          count: num(item, 'inline_comment_count', 1),
+          count: num(item, 'inline_comment_count', 0),
+          counted: stringList(item.counted),
         });
       }
     }
@@ -1584,18 +1603,46 @@ export class Db {
     });
   }
 
-  /** Record one scored inline comment (count 1). Idempotent: the key holds the delivery id. */
-  async putInline(
+  /**
+   * Claim one of a reviewer's scoring inline comments on a PR (`CAPS.inlineCommentsPerPrPerReviewer`). The
+   * reviewer has one record per PR, and one conditional update appends the delivery id to its `counted` list
+   * and adds to its count only while the list has room and does not hold the id. Comments of one review
+   * arrive together, so the cap is decided here and not from an earlier read of the PR.
+   *
+   * @returns the comment's 1-based rank among this reviewer's counted comments on the PR (the same rank when
+   *   the delivery is processed again), or null when the cap was already full
+   */
+  async claimInline(
     repoId: number,
     number: number,
     inline: { reviewerId: number; reviewerIsBot: boolean; deliveryId: string },
-  ): Promise<void> {
-    await this.put('REVIEW', inlineKey(repoId, number, inline.reviewerId, inline.deliveryId), {
-      pr_key: prPk(repoId, number),
-      reviewer_id: inline.reviewerId,
-      reviewer_is_bot: inline.reviewerIsBot,
-      inline_comment_count: 1,
-    });
+  ): Promise<number | null> {
+    const key = inlineKey(repoId, number, inline.reviewerId);
+    const id = assertToken(inline.deliveryId, 'delivery id');
+    const claimed = await this.claimed(() =>
+      this.update(
+        'REVIEW',
+        key,
+        {
+          set: {
+            pr_key: prPk(repoId, number),
+            reviewer_id: inline.reviewerId,
+            reviewer_is_bot: inline.reviewerIsBot,
+          },
+          add: { inline_comment_count: 1 },
+          append: { counted: [id] },
+        },
+        {
+          expression: 'attribute_not_exists(#c0) OR (size(#c0) < :c0 AND NOT contains(#c0, :c1))',
+          names: { '#c0': 'counted' },
+          values: { ':c0': CAPS.inlineCommentsPerPrPerReviewer, ':c1': id },
+        },
+      ),
+    );
+    // Refused: either this delivery is already counted (it keeps its rank) or the cap is full.
+    const item = claimed ?? (await this.getItem(key, true));
+    const at = stringList(item?.counted).indexOf(id);
+    return at === -1 ? null : at + 1;
   }
 
   // ----- installations: INSTALL#<id> / META -----
@@ -2003,31 +2050,6 @@ export class Db {
       this.put('WEEK', weekKeyOf(userId, run.weekKey), runToAttributes(run), ITEM_ABSENT),
     );
   }
-
-  /**
-   * Update an existing week: atomically add to the weekly XP and/or set fields. Returns false when
-   * the week does not exist. A `null` for `act` or `shop` removes the attribute.
-   */
-  async updateWeek(
-    userId: number,
-    weekKey: string,
-    patch: { addWeeklyXp?: number; set?: Partial<Omit<RunState, 'weekKey' | 'weeklyXp'>> },
-  ): Promise<boolean> {
-    const set: Attrs = {};
-    const remove: string[] = [];
-    for (const [field, value] of Object.entries(patch.set ?? {})) {
-      const attribute = WEEK_ATTRIBUTE[field] ?? field;
-      if (value === null) {
-        remove.push(attribute);
-      } else {
-        set[attribute] = value;
-      }
-    }
-    const add: Attrs = patch.addWeeklyXp ? { weekly_xp: patch.addWeeklyXp } : {};
-    return this.conditionalWrite(() =>
-      this.update('WEEK', weekKeyOf(userId, weekKey), { set, add, remove }, ITEM_EXISTS),
-    );
-  }
 }
 
 function expeditionAttributes(expedition: ExpeditionState): Attrs {
@@ -2102,19 +2124,6 @@ export interface PendingLock {
   before: WeekFields;
   after: WeekFields;
 }
-
-const WEEK_ATTRIBUTE: Readonly<Record<string, string>> = {
-  weekKey: 'week_key',
-  act: 'act',
-  clearedActs: 'cleared_acts',
-  weeklyXp: 'weekly_xp',
-  targets: 'targets',
-  mogul: 'mogul',
-  hand: 'hand',
-  played: 'played',
-  shopSeed: 'shop_seed',
-  shop: 'shop',
-};
 
 function runToAttributes(run: RunState): Attrs {
   const attributes: Attrs = {

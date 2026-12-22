@@ -44,7 +44,8 @@ import type {
 } from '@mergescape/shared';
 import type { Db, EventRow, ProfileItem, ProfilePatch, WeekItem } from './db';
 import { applyFeats, writeFeats } from './feat-flow';
-import { RETRY, versionedWrite, withVersionRetry } from './optimistic';
+import { AGAIN, DEFAULT_BUDGET, RETRY, versionedWrite, withVersionRetry } from './optimistic';
+import type { RetryClock } from './optimistic';
 import { depthPatch, runWithScorerState, toPlayerState } from './player';
 import { PENDING_TTL_MS, settleLocks } from './requests';
 import { vocationFor } from './vocation';
@@ -60,6 +61,8 @@ export interface RunContext {
   now: number;
   /** A fresh random unsigned 32-bit seed for a new run. */
   newSeed: () => number;
+  /** Where waits between optimistic-lock tries come from; the ingest passes the delivery's allowance. */
+  waits?: RetryClock;
 }
 
 /** The profile and week as stored, with the week for `profile.runWeek` being the current one. */
@@ -226,56 +229,61 @@ export function planRollover(
  */
 export async function ensureRun(ctx: RunContext, userId: number): Promise<Rolled | null> {
   const clockWeek = isoWeekKey(ctx.now);
-  const rolled = await withVersionRetry<Rolled | null>(async () => {
-    // The profile first, then the week it is in, one after the other. Read together, the week could come from
-    // before another request rolled the profile (the old week, or none) while the profile is already in the new
-    // one; that pairing defeats the "already rolled" check below and sends this request round for a spurious
-    // conflict. Read in this order, the week is at least as new as the profile that named it.
-    const profile = await ctx.db.getProfile(userId, true);
-    if (!profile) {
-      return null;
-    }
-    // A request whose clock was read just before Monday 00:00 UTC can arrive after one that was read just after
-    // it. A profile already in that later week is rolled: the run never moves backwards (a backwards roll
-    // would score last week's streak and pay its XP a second time), and the newer week is the one served.
-    const ahead = profile.runWeek !== null && weeksBetween(clockWeek, profile.runWeek) >= 0;
-    const weekKey = ahead && profile.runWeek !== null ? profile.runWeek : clockWeek;
-    const existing = await ctx.db.getWeekItem(userId, weekKey);
-    const profileRolled = profile.runWeek === weekKey;
-    if (existing && profileRolled) {
-      return { profile, week: existing };
-    }
-
-    const previous =
-      profile.runWeek !== null && !profileRolled
-        ? await ctx.db.getWeekItem(userId, profile.runWeek)
-        : null;
-    const seed = existing?.run.shopSeed ?? ctx.newSeed();
-    // When the profile is ahead of this request's clock, a run that has to be made is made for the profile's week.
-    const at = ahead ? Math.max(ctx.now, weekStartMs(weekKey)) : ctx.now;
-    const plan = planRollover(profile, previous, seed, at, profileRolled);
-    if (!existing && !(await ctx.db.createWeek(userId, plan.run))) {
-      return RETRY; // someone else created it first: start over with their seed
-    }
-    const { profilePatch } = plan;
-    if (profilePatch) {
-      if (plan.streakRow) {
-        await ctx.db.putEvent(plan.streakRow);
+  const rolled = await withVersionRetry<Rolled | null>(
+    async () => {
+      // The profile first, then the week it is in, one after the other. Read together, the week could come from
+      // before another request rolled the profile (the old week, or none) while the profile is already in the new
+      // one; that pairing defeats the "already rolled" check below and sends this request round for a spurious
+      // conflict. Read in this order, the week is at least as new as the profile that named it.
+      const profile = await ctx.db.getProfile(userId, true);
+      if (!profile) {
+        return null;
       }
-      const written = await versionedWrite(() =>
-        ctx.db.saveProfile(userId, profile.version, profilePatch, {
-          expression: 'attribute_not_exists(#r) OR #r <> :r',
-          names: { '#r': 'run_week' },
-          values: { ':r': weekKey },
-        }),
-      );
-      if (written) {
+      // A request whose clock was read just before Monday 00:00 UTC can arrive after one that was read just after
+      // it. A profile already in that later week is rolled: the run never moves backwards (a backwards roll
+      // would score last week's streak and pay its XP a second time), and the newer week is the one served.
+      const ahead = profile.runWeek !== null && weeksBetween(clockWeek, profile.runWeek) >= 0;
+      const weekKey = ahead && profile.runWeek !== null ? profile.runWeek : clockWeek;
+      const existing = await ctx.db.getWeekItem(userId, weekKey);
+      const profileRolled = profile.runWeek === weekKey;
+      if (existing && profileRolled) {
+        return { profile, week: existing };
+      }
+
+      const previous =
+        profile.runWeek !== null && !profileRolled
+          ? await ctx.db.getWeekItem(userId, profile.runWeek)
+          : null;
+      const seed = existing?.run.shopSeed ?? ctx.newSeed();
+      // When the profile is ahead of this request's clock, a run that has to be made is made for the profile's week.
+      const at = ahead ? Math.max(ctx.now, weekStartMs(weekKey)) : ctx.now;
+      const plan = planRollover(profile, previous, seed, at, profileRolled);
+      if (!existing && !(await ctx.db.createWeek(userId, plan.run))) {
+        return RETRY; // someone else created it first: start over with their seed
+      }
+      const { profilePatch } = plan;
+      if (profilePatch) {
+        if (plan.streakRow) {
+          await ctx.db.putEvent(plan.streakRow);
+        }
+        const written = await versionedWrite(() =>
+          ctx.db.saveProfile(userId, profile.version, profilePatch, {
+            expression: 'attribute_not_exists(#r) OR #r <> :r',
+            names: { '#r': 'run_week' },
+            values: { ':r': weekKey },
+          }),
+        );
+        if (!written) {
+          return RETRY; // a writer beat us to the profile
+        }
         await writeFeats(ctx.db, userId, plan.unlocked, ctx.now, `rollover-${weekKey}`);
       }
-    }
-    // Go round again to read the result back: it also covers a writer that beat us to the profile.
-    return RETRY;
-  });
+      // Go round again to read the result back.
+      return AGAIN;
+    },
+    DEFAULT_BUDGET,
+    ctx.waits,
+  );
   if (rolled === RETRY) {
     throw new Error('Could not start the run');
   }
@@ -295,68 +303,77 @@ export function currentOf(profile: ProfileItem, week: WeekItem): Current {
  * Tuesday. All of it is idempotent, so this is safe on every load. Returns null for a player with no profile.
  */
 export async function loadCurrent(ctx: RunContext, userId: number): Promise<Current | null> {
-  const current = await withVersionRetry<Current | null>(async () => {
-    const rolled = await ensureRun(ctx, userId);
-    if (!rolled) {
-      return null;
-    }
-    const { profile, week } = rolled;
-    // A lock whose request is committed (the profile carries its marker) is promoted; one older than any
-    // request can live is abandoned and its change is taken back. One that may still be running stays.
-    const settled = settleLocks(week, (id, lock) =>
-      profile.appliedRequests.includes(id)
-        ? 'promote'
-        : ctx.now - lock.at > PENDING_TTL_MS
-          ? 'undo'
-          : 'keep',
-    );
-    if (settled) {
-      await ctx.db.saveWeek(userId, week.run.weekKey, { version: week.version }, settled);
-      // Whether or not it applied, read the week again.
-      return RETRY;
-    }
-    const run = runWithScorerState(week.run, profile);
-    const base = playerWithRun(toPlayerState(profile), run);
-    // The week served can be newer than the request's clock (see `ensureRun`); what the clock decides about
-    // it (the Board, the Pledge window) is decided at the earliest from the week's own start, so a request
-    // from just before Monday cannot auto-play the hand that was drawn just after it.
-    const at = Math.max(ctx.now, weekStartMs(run.weekKey));
-    const board = applyFounderBoard(base, run.weekKey, at, run.shopSeed);
-    const auto = autoPlayPledges(run, board.player, at);
-    const boardChanged = board.player !== base;
-    const playedChanged = auto.run !== run;
-    if (!boardChanged && !playedChanged) {
-      return { profile, week, player: base, run };
-    }
+  const current = await withVersionRetry<Current | null>(
+    async () => {
+      const rolled = await ensureRun(ctx, userId);
+      if (!rolled) {
+        return null;
+      }
+      const { profile, week } = rolled;
+      // A lock whose request is committed (the profile carries its marker) is promoted; one older than any
+      // request can live is abandoned and its change is taken back. One that may still be running stays.
+      const settled = settleLocks(week, (id, lock) =>
+        profile.appliedRequests.includes(id)
+          ? 'promote'
+          : ctx.now - lock.at > PENDING_TTL_MS
+            ? 'undo'
+            : 'keep',
+      );
+      if (settled) {
+        const saved = await ctx.db.saveWeek(
+          userId,
+          week.run.weekKey,
+          { version: week.version },
+          settled,
+        );
+        // Whether or not it applied, read the week again.
+        return saved ? AGAIN : RETRY;
+      }
+      const run = runWithScorerState(week.run, profile);
+      const base = playerWithRun(toPlayerState(profile), run);
+      // The week served can be newer than the request's clock (see `ensureRun`); what the clock decides about
+      // it (the Board, the Pledge window) is decided at the earliest from the week's own start, so a request
+      // from just before Monday cannot auto-play the hand that was drawn just after it.
+      const at = Math.max(ctx.now, weekStartMs(run.weekKey));
+      const board = applyFounderBoard(base, run.weekKey, at, run.shopSeed);
+      const auto = autoPlayPledges(run, board.player, at);
+      const boardChanged = board.player !== base;
+      const playedChanged = auto.run !== run;
+      if (!boardChanged && !playedChanged) {
+        return { profile, week, player: base, run };
+      }
 
-    if (
-      boardChanged &&
-      !(await versionedWrite(() =>
-        ctx.db.saveProfile(userId, profile.version, {
-          charms: board.player.charms,
-          // The Board can sell a surplus Charm on its way back, and the sale pays gold.
-          gold: board.player.gold,
-          mogulBenched: board.player.moguls.benched,
-          mogulBoardWeek: board.player.moguls.boardWeek,
-        }),
-      ))
-    ) {
-      return RETRY;
-    }
-    if (
-      playedChanged &&
-      !(await ctx.db.saveWeek(
-        userId,
-        run.weekKey,
-        { version: week.version },
-        { played: auto.run.played },
-      ))
-    ) {
-      return RETRY;
-    }
-    // Go round again to read the settled state back.
-    return RETRY;
-  });
+      if (
+        boardChanged &&
+        !(await versionedWrite(() =>
+          ctx.db.saveProfile(userId, profile.version, {
+            charms: board.player.charms,
+            // The Board can sell a surplus Charm on its way back, and the sale pays gold.
+            gold: board.player.gold,
+            mogulBenched: board.player.moguls.benched,
+            mogulBoardWeek: board.player.moguls.boardWeek,
+          }),
+        ))
+      ) {
+        return RETRY;
+      }
+      if (
+        playedChanged &&
+        !(await ctx.db.saveWeek(
+          userId,
+          run.weekKey,
+          { version: week.version },
+          { played: auto.run.played },
+        ))
+      ) {
+        return RETRY;
+      }
+      // Go round again to read the settled state back.
+      return AGAIN;
+    },
+    DEFAULT_BUDGET,
+    ctx.waits,
+  );
   if (current === RETRY) {
     throw new Error('The run kept changing');
   }
