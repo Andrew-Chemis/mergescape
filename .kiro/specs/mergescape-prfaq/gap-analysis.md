@@ -2,6 +2,20 @@
 
 Graded on 2026-12-22 against `main` at 3bc8cec and the live site.
 
+## State since the grading
+
+The rest of this page is the grading as it stood earlier that day. By the end of
+2026-12-22 PRs 19 to 27 had merged and deployed, and all eight Harmful findings were
+closed. The [launch tracker](../mergescape-launch/tasks.md) has the state of each item.
+
+Still open:
+
+- **Manual:** confirm the alert e-mail, set the App's Setup URL, set up the contact
+  mailbox, and turn on private vulnerability reporting (F-53).
+- **Build:** import of a downloaded file (F-67), an automated run through a real merge
+  and review (part of F-61), and the concurrency cap (F-59).
+- **After real play:** new content and a balance review (F-35, F-68).
+
 ## How it was graded
 
 `press-release.md` describes launch day. `feature-list.md` was derived from that
