@@ -68,7 +68,7 @@ jobs:
       ingest_url: ${{ steps.outputs.outputs.ingest_url }}
       badge_domain: ${{ steps.outputs.outputs.badge_domain }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # A workflow_run run starts on the tip of main, which may be newer than the commit CI approved.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -167,7 +167,7 @@ jobs:
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # A workflow_run run starts on the tip of main, which may be newer than the commit CI approved.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -214,7 +214,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # A workflow_run run starts on the tip of main, which may be newer than the commit CI approved.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
