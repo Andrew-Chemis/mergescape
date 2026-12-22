@@ -105,7 +105,7 @@ describe('Run Map', () => {
       'Boss · 90% 654,354 XP Pays 100 gold and opens the shop',
     ]);
     expect(textOf(targets)).toContain(
-      'Targets follow your work: XP before the Zone multiplier. They are 40%, 65% and 90% of your median weekly work over the last 8 weeks, priced at your Zone when the week starts.',
+      'Targets are 40%, 65% and 90% of the work you do in a typical week, taken from your last 8 weeks and turned into XP at your level when the week starts. New adventurers start from a flat 2,000 XP.',
     );
     expect(textOf(targets)).toContain("No target asks for more than twice last week's work.");
   });

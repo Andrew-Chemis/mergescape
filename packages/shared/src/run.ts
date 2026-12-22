@@ -228,6 +228,20 @@ export interface ActClear {
 }
 
 /**
+ * The act a run is on after an event brought the week to `weeklyXp`: the next one when the current act's
+ * target is met (one act at most, so acts are never skipped), otherwise the same. Null once the Boss is beaten.
+ */
+export function actAfter(
+  act: ActId | null,
+  weeklyXp: number,
+  targets: Readonly<Record<ActId, number>>,
+): ActId | null {
+  return act !== null && weeklyXp >= targets[act]
+    ? (ACT_IDS[ACT_IDS.indexOf(act) + 1] ?? null)
+    : act;
+}
+
+/**
  * Clear the current act if weekly XP has reached its target (Requirement 6.5): pay interest and the act's
  * payout (x4 under the Founder), advance to the next act, open the shop, and on the Boss add 1 Renown and
  * offer a Legendary Charm every 4th. Returns null when the target is not reached or the run is over.
@@ -241,7 +255,8 @@ export function clearAct(
   player: PlayerState,
 ): { run: RunState; player: PlayerState; clear: ActClear } | null {
   const act = run.act;
-  if (act === null || run.weeklyXp < run.targets[act]) {
+  const next = actAfter(act, run.weeklyXp, run.targets);
+  if (act === null || next === act) {
     return null;
   }
   const paid = payActClear(player, act, mogulGoldMultiplier(run.mogul));
@@ -249,7 +264,6 @@ export function clearAct(
   const renown = paid.player.renown + (bossCleared ? 1 : 0);
   const cleared = { ...paid.player, renown };
   const clearedActs = [...run.clearedActs, act];
-  const next = ACT_IDS[ACT_IDS.indexOf(act) + 1] ?? null;
   return {
     player: cleared,
     run: {

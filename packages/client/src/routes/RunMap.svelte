@@ -4,9 +4,9 @@
     ACT_CLEAR_GOLD,
     ACT_IDS,
     ACT_TARGET_FRACTION,
+    actTargets,
     FLAT_TARGET_XP,
     MEDIAN_WEEKS,
-    MIN_HISTORY_WEEKS,
     mogulDefinition,
     MOGUL_DISCLAIMER,
     weekKeyStartMs,
@@ -29,6 +29,10 @@
   }
 
   let { session }: Props = $props();
+
+  /** What a character with no closed weeks gets (Zone plays no part). */
+  const newTargets = Object.values(actTargets([], 1)).map(formatInt).join(', ');
+  const actPercents = ACT_IDS.map((act) => `${Math.round(ACT_TARGET_FRACTION[act] * 100)}%`);
 
   const me = $derived(session.me);
   const week = $derived(session.week);
@@ -109,9 +113,7 @@
       <h2 id="norun-heading">No run yet</h2>
       <p>
         A run begins every Monday at 00:00 UTC: three acts, Scout, Raid and Boss, with an XP target
-        each. A new adventurer's targets are {ACT_IDS.map((act) =>
-          formatInt(Math.round(FLAT_TARGET_XP * ACT_TARGET_FRACTION[act])),
-        ).join(', ')} XP.
+        each. A new adventurer's targets are {newTargets} XP.
       </p>
     </section>
   {:else}
@@ -219,15 +221,10 @@
           {/each}
         </ul>
         <p class="dim small">
-          Targets follow your work: XP before the Zone multiplier. They are {Math.round(
-            ACT_TARGET_FRACTION.scout * 100,
-          )}%, {Math.round(ACT_TARGET_FRACTION.raid * 100)}% and {Math.round(
-            ACT_TARGET_FRACTION.boss * 100,
-          )}% of your median weekly work over the last {MEDIAN_WEEKS} weeks, priced at your Zone when
-          the week starts. A new adventurer, or a median of zero, uses a flat {formatInt(
-            FLAT_TARGET_XP,
-          )} XP, which is also the least for your first {MIN_HISTORY_WEEKS} weeks. No target asks for
-          more than twice last week's work.
+          Targets are {actPercents[0]}, {actPercents[1]} and {actPercents[2]} of the work you do in a
+          typical week, taken from your last {MEDIAN_WEEKS} weeks and turned into XP at your level when
+          the week starts. New adventurers start from a flat {formatInt(FLAT_TARGET_XP)} XP. No target
+          asks for more than twice last week's work.
         </p>
       </section>
     </div>

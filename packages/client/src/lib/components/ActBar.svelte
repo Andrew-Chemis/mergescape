@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ACT_IDS, ACT_TARGET_FRACTION, FLAT_TARGET_XP } from '@mergescape/shared';
+  import { ACT_IDS, actTargets } from '@mergescape/shared';
   import type { ActId } from '@mergescape/shared';
   import { formatInt } from '../format';
   import { ACT_LABELS, mogulName } from '../names';
@@ -13,14 +13,8 @@
 
   let { week }: Props = $props();
 
-  // Without a run, show the targets a new adventurer gets: 40%, 65% and 90% of a flat 2,000 XP base.
-  const targets = $derived<Record<ActId, number>>(
-    week?.targets ?? {
-      scout: Math.round(FLAT_TARGET_XP * ACT_TARGET_FRACTION.scout),
-      raid: Math.round(FLAT_TARGET_XP * ACT_TARGET_FRACTION.raid),
-      boss: Math.round(FLAT_TARGET_XP * ACT_TARGET_FRACTION.boss),
-    },
-  );
+  // Without a run, show the targets a new adventurer gets (no history, so Zone plays no part).
+  const targets = $derived<Record<ActId, number>>(week?.targets ?? actTargets([], 1));
   const cleared = $derived(new Set<ActId>(week?.clearedActs ?? []));
   const current = $derived<ActId | null>(week ? week.act : 'scout');
   const weeklyXp = $derived(week?.weeklyXp ?? 0);

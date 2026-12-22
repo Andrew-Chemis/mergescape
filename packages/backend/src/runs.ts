@@ -25,7 +25,6 @@ import {
   applyPetWeekly,
   applyScoreResult,
   autoPlayPledges,
-  DAY_MS,
   evaluateFeats,
   isoWeekKey,
   levelFor,
@@ -34,6 +33,7 @@ import {
   recordWorldEvent,
   score,
   startRun,
+  WEEK_MS,
 } from '@mergescape/shared';
 import type {
   FeatUnlock,
@@ -169,7 +169,7 @@ export function planRollover(
     if (result.skip === null && result.skill !== null) {
       // The row is keyed to the week after the one it pays for, as on an on-time rollover, so a late
       // retry in another week rewrites the same row.
-      const paidAt = weekStartMs(profile.runWeek) + 7 * DAY_MS;
+      const paidAt = weekStartMs(profile.runWeek) + WEEK_MS;
       streakRow = {
         userId: profile.id,
         ts: new Date(paidAt).toISOString(),
