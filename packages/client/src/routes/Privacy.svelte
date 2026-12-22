@@ -181,7 +181,8 @@
       If you sign in later and delete your data, your id is taken off every record we can find
       through your pointers and your Combat Log. A record from before you first signed in, with
       nothing of yours pointing at it, can keep your id until it expires, 365 days after its last
-      event at the latest.
+      event at the latest. The same goes for an event that was being processed at the very moment
+      you deleted: it can leave your id, and a small note of the pull request it was on, until then.
     </p>
   </LegalSection>
 

@@ -519,22 +519,26 @@ export interface PrExport {
   repoId: number;
   prNumber: number;
   installationId: number | null;
-  repoPrivate: boolean;
+  /**
+   * The shared facts are `null` when the record holds none: the player's own review is there but the PR item
+   * is not (an earlier delete or the expiry took it first).
+   */
+  repoPrivate: boolean | null;
   /** Who opened it and who merged it, never an id: `you`, or `someone_else`. */
-  author: 'you' | 'someone_else';
+  author: 'you' | 'someone_else' | null;
   mergedBy: 'you' | 'someone_else' | null;
   openedAt: string | null;
   mergedAt: string | null;
   closedAt: string | null;
-  merged: boolean;
+  merged: boolean | null;
   additions: number | null;
   deletions: number | null;
   changedFiles: number | null;
   commits: number | null;
-  reviewRoundCount: number;
-  syncCount: number;
-  draft: boolean;
-  baseRefIsDefault: boolean;
+  reviewRoundCount: number | null;
+  syncCount: number | null;
+  draft: boolean | null;
+  baseRefIsDefault: boolean | null;
   /** Only the player's own reviews on it. */
   yourReviews: { state: ReviewState; submittedAt: string }[];
   /** How many inline comments of theirs were counted on it. */
@@ -1529,13 +1533,13 @@ export class Db {
    * id is in what this returns. `userItems` is what `listUserItems` read.
    */
   async listPrExports(userId: number, userItems: readonly Attrs[]): Promise<PrExport[]> {
-    const found = await this.eachPr(this.prRefsOf(userItems), false, async (items) => {
+    const found = await this.eachPr(this.prRefsOf(userItems), false, async (items, ref) => {
       const standingOf = standing(items, userId);
       const meta = items.find((item) => item.SK === 'META');
-      if (!standingOf.mine || !meta) {
+      if (!standingOf.mine) {
         return null;
       }
-      const facts = toPRMeta(meta);
+      const facts = meta ? toPRMeta(meta) : null;
       const mine = (id: unknown): boolean => id === userId;
       const own = items.filter(
         (item) => String(item.SK).startsWith(REVIEW_SK_PREFIX) && mine(item.reviewer_id),
@@ -1544,25 +1548,29 @@ export class Db {
         (item) => String(item.SK).startsWith(INLINE_SK_PREFIX) && mine(item.reviewer_id),
       );
       const exported: PrExport = {
-        repoId: facts.repoId,
-        prNumber: facts.number,
-        installationId: facts.installationId,
-        repoPrivate: facts.repoPrivate,
-        author: mine(meta.author_id) ? 'you' : 'someone_else',
+        repoId: facts?.repoId ?? ref.repoId,
+        prNumber: facts?.number ?? ref.number,
+        installationId: facts?.installationId ?? null,
+        repoPrivate: facts?.repoPrivate ?? null,
+        author: !meta ? null : mine(meta.author_id) ? 'you' : 'someone_else',
         mergedBy:
-          facts.mergedById === null ? null : facts.mergedById === userId ? 'you' : 'someone_else',
-        openedAt: facts.openedAt,
-        mergedAt: facts.mergedAt,
-        closedAt: facts.closedAt,
-        merged: facts.merged,
-        additions: facts.additions,
-        deletions: facts.deletions,
-        changedFiles: facts.changedFiles,
-        commits: facts.commits,
-        reviewRoundCount: facts.reviewRoundCount,
-        syncCount: facts.syncCount,
-        draft: facts.draft,
-        baseRefIsDefault: facts.baseRefIsDefault,
+          !facts || facts.mergedById === null
+            ? null
+            : facts.mergedById === userId
+              ? 'you'
+              : 'someone_else',
+        openedAt: facts?.openedAt ?? null,
+        mergedAt: facts?.mergedAt ?? null,
+        closedAt: facts?.closedAt ?? null,
+        merged: facts?.merged ?? null,
+        additions: facts?.additions ?? null,
+        deletions: facts?.deletions ?? null,
+        changedFiles: facts?.changedFiles ?? null,
+        commits: facts?.commits ?? null,
+        reviewRoundCount: facts?.reviewRoundCount ?? null,
+        syncCount: facts?.syncCount ?? null,
+        draft: facts?.draft ?? null,
+        baseRefIsDefault: facts?.baseRefIsDefault ?? null,
         yourReviews: own.flatMap((item) => {
           const state = str(item, 'state');
           return state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'COMMENTED'
@@ -1584,9 +1592,11 @@ export class Db {
    * and, for records older than the pointers, through their Combat Log rows. All deletes are BatchWriteItem
    * in chunks of 25 (the `api` role has it; the `ingest` role never deletes).
    *
-   * Safe to repeat after a failure at any step: the pull request records are dealt with first, the
-   * pointers and Combat Log rows that find them go next and the profile last, so while it exists the player
-   * can sign in again and repeat the delete, and every step is a no-op the second time. A last pass after
+   * Safe to repeat after a failure at any step: the pull request records are dealt with first, each pointer
+   * and the Combat Log rows of a record go as soon as it is done (so a repeat finds only what is left, and
+   * a record found only through its Combat Log rows is dealt with before the rows that name it go), the rest
+   * follows and the profile last, so while it exists the player can sign in again and repeat the delete, and
+   * every step is a no-op the second time. A last pass after
    * the profile has gone visits the records again, so an event that was being processed while the delete ran
    * cannot leave the id behind on a record the first pass had already dealt with. An event that arrives
    * once the profile is gone finds no player and is treated like any person who has not signed in (their id
@@ -1599,9 +1609,22 @@ export class Db {
     const partition = userPk(userId);
     const items = await this.queryAll(partition, true);
     const refs = this.prRefsOf(items);
-    const first = await this.eachPr(refs, true, (found, ref) =>
-      this.removePlayerFromPr(found, ref, userId),
-    );
+    // The player's own items that name a PR (its pointer, and the Combat Log rows of it) go as soon as that
+    // PR is dealt with, so a retry of a very large account does not start again from the first record.
+    const naming = new Map<string, Key[]>();
+    for (const item of items) {
+      const [ref] = this.prRefsOf([item]);
+      if (ref) {
+        const list = naming.get(prPk(ref.repoId, ref.number)) ?? [];
+        list.push(keyOf(item));
+        naming.set(prPk(ref.repoId, ref.number), list);
+      }
+    }
+    const first = await this.eachPr(refs, true, async (found, ref) => {
+      const done = await this.removePlayerFromPr(found, ref, userId);
+      await this.deleteKeys(naming.get(prPk(ref.repoId, ref.number)) ?? []);
+      return done;
+    });
 
     const keys = items.map(keyOf);
     await this.deleteKeys(keys.filter((key) => key.SK !== 'PROFILE'));
@@ -1930,14 +1953,15 @@ export class Db {
    * The author and the merger are written once and never overwritten (`if_not_exists`): a record whose
    * deleted player's id was replaced by `DELETED_ACTOR_ID` must not get the real id back from a later event.
    *
-   * `stamp` (what the ingest passes): `refresh` gives the record a new `ttl` (see `prRefreshDue`), and
-   * `players` are the ids of signed-in players whose pointers were just written, added to `ref_ids`.
+   * `stamp` (what the ingest passes): `create` gives the record its `ttl` when this write makes it (an
+   * existing record's `ttl` is only ever renewed by `refreshPR`, after its other items, so it never outlives
+   * them), and `players` are the ids of signed-in players whose pointers were just written, added to `ref_ids`.
    */
   async upsertPR(
     facts: PullRequestFacts,
     deltas: { syncCount?: number; reviewRoundCount?: number } = {},
     countedBy?: string,
-    stamp?: { nowMs: number; refresh: boolean; players: readonly number[] },
+    stamp?: { nowMs: number; create: boolean; players: readonly number[] },
   ): Promise<'written' | 'kept'> {
     const key = prMetaKey(facts.repoId, facts.number);
     const set: Attrs = {
@@ -1966,7 +1990,7 @@ export class Db {
     if (facts.merged && facts.mergedBy !== null) {
       setIfAbsent.merged_by_id = facts.mergedBy.id;
     }
-    if (stamp?.refresh) {
+    if (stamp?.create) {
       set.ttl = prExpiry(stamp.nowMs);
     }
     if (facts.stats !== null) {
@@ -2017,14 +2041,12 @@ export class Db {
     if (written) {
       return 'written';
     }
-    const kept: Attrs = stamp?.refresh ? { ttl: set.ttl } : {};
-    if (Object.keys(add).length > 0 || Object.keys(refs).length > 0 || stamp?.refresh) {
+    if (Object.keys(add).length > 0 || Object.keys(refs).length > 0) {
       await this.conditionalWrite(() =>
         this.update(
           'PR',
           key,
           {
-            ...(stamp?.refresh ? { set: kept } : {}),
             add: { ...add, ...refs },
           },
           counting
@@ -2069,35 +2091,30 @@ export class Db {
   }
 
   /**
-   * For an event that does not write the PR's own item (an inline comment on a known PR): give the item a new
-   * `ttl` when `refresh`, and add the ids of the players who just got a pointer to `ref_ids`. A record that
-   * is gone is not brought back as an empty item.
+   * For an event that does not write the PR's own item (an inline comment on a known PR): add the ids of the
+   * players who just got a pointer to `ref_ids`. A record that is gone is not brought back as an empty item.
    */
-  async stampPR(
-    repoId: number,
-    number: number,
-    stamp: { nowMs: number; refresh: boolean; players: readonly number[] },
-  ): Promise<void> {
-    if (!stamp.refresh && stamp.players.length === 0) {
+  async stampPR(repoId: number, number: number, players: readonly number[]): Promise<void> {
+    if (players.length === 0) {
       return;
     }
     await this.conditionalWrite(() =>
       this.update(
         'PR',
         prMetaKey(repoId, number),
-        {
-          ...(stamp.refresh ? { set: { ttl: prExpiry(stamp.nowMs) } } : {}),
-          ...(stamp.players.length > 0 ? { add: { ref_ids: new Set(stamp.players) } } : {}),
-        },
+        { add: { ref_ids: new Set(players) } },
         ITEM_EXISTS,
       ),
     );
   }
 
   /**
-   * Give the other records of a PR a new ttl: its reviews and inline records and the pointers of the players
-   * on it. The caller does this only when `prRefreshDue` says so, which is once a month at most per PR. A
-   * record that is gone (swept, or deleted with a player) is not brought back as an empty item.
+   * Give a PR record a new `ttl` all the way through, in this order: its reviews and inline records, the
+   * pointers of the players on it, and its own item last. The record's own `ttl` is what says a refresh is
+   * due, so if this stops half way the next event on the PR does it again, and the item that finds the
+   * others never expires before them. The caller does this only after reading the whole partition
+   * (`bundle`) and when `prRefreshDue` says so, which is once a month at most per PR. A record that is gone
+   * (swept, or deleted with a player) is not brought back as an empty item.
    */
   async refreshPR(repoId: number, number: number, bundle: PRBundle, nowMs: number): Promise<void> {
     const ttl = prExpiry(nowMs);
@@ -2109,6 +2126,85 @@ export class Db {
         this.update('PRREF', prRefKey(id, repoId, number), { set: { ttl } }, ITEM_EXISTS),
       );
     }
+    await this.conditionalWrite(() =>
+      this.update('PR', prMetaKey(repoId, number), { set: { ttl } }, ITEM_EXISTS),
+    );
+  }
+
+  /**
+   * Give the PR records a player's Combat Log rows name the expiry and pointer they were stored without (the
+   * weekly rollover calls this for each player). A record from before pointers has no `ttl` and no pointers,
+   * and most such records get no further event, so nothing else would ever expire it or find it for a
+   * deletion once the rows that name it have gone (90 days). For each record named, newest first, whose item
+   * has no `ttl` or does not list the player in `ref_ids`: the player's pointer is written first, then the
+   * player is added to `ref_ids`, and when the record has no `ttl` its reviews, inline records and pointers get
+   * theirs and its own item last (`refreshPR`). It is repeatable (a record that is done is skipped, one that
+   * was left half done is finished) and bounded: at most `examine` records are looked at and `repair` changed.
+   *
+   * Temporary: it can be removed, with its call in the rollover, once no Combat Log row from before pointers
+   * is left to name a record (90 days after the release that introduced them).
+   *
+   * @returns how many records it changed
+   */
+  async backfillPrRecords(
+    userId: number,
+    nowMs: number,
+    bounds: { examine: number; repair: number },
+  ): Promise<number> {
+    const seen = new Set<string>();
+    let examined = 0;
+    let repaired = 0;
+    let beforeSk: string | undefined;
+    while (examined < bounds.examine && repaired < bounds.repair) {
+      const page = await this.listEvents(userId, { limit: 100, ...(beforeSk ? { beforeSk } : {}) });
+      for (const row of page.rows) {
+        if (examined >= bounds.examine || repaired >= bounds.repair) {
+          break;
+        }
+        // A zero-XP row says nothing about being on the record.
+        if (row.skip !== undefined || row.repoId === undefined || row.prNumber === undefined) {
+          continue;
+        }
+        const pk = prPk(row.repoId, row.prNumber);
+        if (seen.has(pk)) {
+          continue;
+        }
+        seen.add(pk);
+        examined += 1;
+        if (await this.backfillPr(userId, row.repoId, row.prNumber, nowMs)) {
+          repaired += 1;
+        }
+      }
+      if (page.nextSk === null) {
+        break;
+      }
+      beforeSk = page.nextSk;
+    }
+    return repaired;
+  }
+
+  /** One record of `backfillPrRecords`; true when it changed something. */
+  private async backfillPr(
+    userId: number,
+    repoId: number,
+    number: number,
+    nowMs: number,
+  ): Promise<boolean> {
+    const meta = await this.getItem(prMetaKey(repoId, number), true);
+    if (!meta) {
+      return false;
+    }
+    const listed = numberList(meta.ref_ids).includes(userId);
+    const hasTtl = numOrNull(meta, 'ttl') !== null;
+    if (hasTtl && listed) {
+      return false;
+    }
+    await this.putPRRef(userId, repoId, number, nowMs);
+    await this.stampPR(repoId, number, [userId]);
+    if (!hasTtl) {
+      await this.refreshPR(repoId, number, await this.getPR(repoId, number), nowMs);
+    }
+    return true;
   }
 
   /**

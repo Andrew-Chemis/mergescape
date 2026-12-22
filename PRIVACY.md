@@ -50,7 +50,7 @@ The lists hold ids only. They keep the per-pull-request scoring limits exact and
 
 For each event that earned you something, one row: when it happened, what kind of event it was, the repository id and pull request number, the points, Power, Zone and level used, the XP and supplies you got, which monster it was in the game, the review state, the lines added and deleted, and the lines of the score breakdown. These lines are produced by the scorer from the numbers above. They contain no text from GitHub.
 
-An event that earned you **nothing** leaves one row too, with zero XP and a reason: the pull request was a draft, you reached a limit, it was your own pull request, or it was dropped because your connection needs a refresh. There is at most one such row for each reason on each pull request. The row is shown muted, and it counts toward nothing.
+An event that earned you **nothing** leaves one row too, with zero XP and a reason: the pull request was a draft, you reached a limit, it was your own pull request, or the game could not see that you have access to the repository, so it did not count it. There is at most one such row for each reason on each pull request. The row is shown muted, and it counts toward nothing.
 
 For a pull request in a private repository the Combat Log shows "PR #n in a private repo". No repository name is stored or fetched, public or private.
 
@@ -116,7 +116,7 @@ If the App is installed on a shared repository, GitHub tells the service about e
 
 There is one narrow exception, because some rules (the party bonus, solo-kill halving and the Riposte) need to know that a review happened. When a signed-in player is the author, the merger or a reviewer of a pull request, the shared record of that pull request also notes each **human** review on it: the reviewer's numeric id, the verdict, the time and the number of inline comments, even if that reviewer has never signed in. It is a number, not a name, and it is deleted together with the pull request record, 365 days after the last event on the pull request at the latest. Reviews by bots are never recorded.
 
-If you sign in later and delete your data, your id is taken off every record we can find through your pointers and your Combat Log. A record from before you first signed in, with nothing of yours pointing at it, can keep your id until it expires, 365 days after its last event at the latest.
+If you sign in later and delete your data, your id is taken off every record we can find through your pointers and your Combat Log. A record from before you first signed in, with nothing of yours pointing at it, can keep your id until it expires, 365 days after its last event at the latest. The same goes for an event that was being processed at the very moment you deleted: it can leave your id, and a small note of the pull request it was on, until then.
 
 ## Your rights and controls
 

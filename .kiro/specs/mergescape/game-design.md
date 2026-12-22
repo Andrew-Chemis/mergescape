@@ -63,7 +63,7 @@ Four nested loops. Each has an input, a decision, a payoff and an anticipation h
 ### 5.1 Moment loop (seconds, triggered by real work)
 
 - **Input:** a merge, review or comment lands.
-- **Automatic:** character walks to the dungeon, fights the matching monster, score ticker rolls (Points × Power × Zone), XP and skill XP bars move, **supplies** drop (see §6), the Combat Log gains a row. An event that earns nothing (a draft, a limit reached, your own pull request, or work dropped because the connection needs a refresh) leaves a muted zero-XP row that says why in one plain sentence; it counts toward nothing.
+- **Automatic:** character walks to the dungeon, fights the matching monster, score ticker rolls (Points × Power × Zone), XP and skill XP bars move, **supplies** drop (see §6), the Combat Log gains a row. An event that earns nothing (a draft, a limit reached, your own pull request, or work the game could not count because it could not see the player's access to the repository) leaves a muted zero-XP row that says why in one plain sentence; it counts toward nothing.
 - **Decision:** none. This loop is pure feedback.
 - **Hook:** the row shows "+3 Ore, +1 Lore" under the XP, so the player knows there is something to spend.
 

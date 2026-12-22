@@ -109,7 +109,8 @@ export const ZERO_REASON_TEXT: Readonly<Record<ZeroReason, string>> = {
   draft: 'Draft pull requests earn once they are marked ready for review.',
   cap: 'You reached a limit, on pull requests opened in a day or on reviews and comments on one pull request, so this earned nothing.',
   own_pr: 'Reviewing or commenting on your own pull request does not earn.',
-  no_access: 'This was not counted because your connection to GitHub needs a refresh.',
+  no_access:
+    'This was not counted because the game could not see your access to this repository. If you have access now, signing in again fixes it.',
 };
 
 /** Monster name for a row, or the fallback for rows without one. */

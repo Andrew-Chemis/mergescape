@@ -247,9 +247,11 @@ interface PullRequestPlan {
   authorMerges: number | null;
   /** Write the shared `PR#` META item (and counters) for this event. */
   upsertFacts: boolean;
+  /** Whether `bundle` is what the partition holds (it is not read for an event that has no use for it). */
+  bundleRead: boolean;
   /**
-   * Signed-in players whose id this event writes to the PR record and who have no pointer to it yet: they
-   * get one (Requirement 13.2).
+   * Signed-in players whose id this event writes to the PR record, or is already on it, and who have no
+   * pointer to it yet: they get one (Requirement 13.2). Empty when the event writes nothing to the record.
    */
   pointers: number[];
   /** The acting player when the event was dropped for want of access and no row says so yet. */
@@ -293,10 +295,12 @@ async function planPullRequest(
   const authorLinked = authorResolved !== null && profileOf(authorResolved) !== null;
   const mergerLinked = mergerResolved !== null && profileOf(mergerResolved) !== null;
 
-  // An opened PR has no history to read; an inline comment from someone who is not a player needs none.
+  // An opened PR that nobody has written yet has no history to read, but one a linked author opens (or
+  // reopens) is read: its `ttl` is only ever set on a new record, and renewed with the rest of it. An inline
+  // comment from someone who is not a player needs no read.
   const needsBundle =
     event.kind === 'pr_opened'
-      ? false
+      ? authorLinked
       : event.kind === 'review_comment_created'
         ? actor !== null
         : true;
@@ -336,12 +340,6 @@ async function planPullRequest(
   ) {
     written.add(event.actor.id);
   }
-  const pointers: number[] = [];
-  for (const id of written) {
-    if (!bundle.meta?.refIds.includes(id) && (await resolver.lookup(id)) !== null) {
-      pointers.push(id);
-    }
-  }
   // An event dropped for want of access leaves one row per PR saying so; a read says whether it has.
   const denied =
     SCORING_KINDS.has(event.kind) && 'denied' in actorResolved
@@ -371,6 +369,24 @@ async function planPullRequest(
     }
   }
 
+  // A plan that is relevant only because the player was denied access writes nothing to the record, so it
+  // gives nobody a pointer. Otherwise the signed-in players already on the record without a pointer (a
+  // record from before pointers, or a reviewer who signed in since) get one now.
+  const pointers: number[] = [];
+  if (upsertFacts || actor !== null || credits.length > 0) {
+    for (const review of bundle.reviews) {
+      written.add(review.reviewerId);
+    }
+    for (const item of bundle.inline) {
+      written.add(item.reviewerId);
+    }
+    for (const id of written) {
+      if (!bundle.meta?.refIds.includes(id) && (await resolver.lookup(id)) !== null) {
+        pointers.push(id);
+      }
+    }
+  }
+
   const drops: MetricName[] = [];
   if (SCORING_KINDS.has(event.kind) && 'drop' in actorResolved) {
     drops.push(actorResolved.drop);
@@ -379,6 +395,7 @@ async function planPullRequest(
     type: 'pull_request',
     event,
     bundle,
+    bundleRead: needsBundle,
     actor,
     credits,
     authorMerges,
@@ -401,6 +418,20 @@ async function planEvent(resolver: Resolver, db: Db, event: GameEvent): Promise<
     default:
       return planPullRequest(resolver, db, event);
   }
+}
+
+/**
+ * A plan that is relevant only because the acting player was denied access (Requirement 2.6): the event is
+ * dropped, and all it does is leave the one row that says so and set the flag. It writes nothing to the PR
+ * record, not a review, a counted place or a pointer.
+ */
+function explainsOnly(plan: Plan | PullRequestPlan): boolean {
+  return (
+    plan.type === 'pull_request' &&
+    !plan.upsertFacts &&
+    plan.actor === null &&
+    plan.credits.length === 0
+  );
 }
 
 function isRelevant(plan: Plan): boolean {
@@ -706,7 +737,7 @@ async function credit(
         SCORING_KINDS.has(event.kind) &&
         !isBackfill(event)
       ) {
-        await explainZero(ctx, profile, event, result.skip as ZeroReason, deliveryId, now);
+        await tryExplainZero(ctx, profile, event, result.skip as ZeroReason, deliveryId, now);
       }
       // What the event does to the character beyond its XP (tasks.md 22): bank its supplies, count it toward
       // the Feats and unlock the ones it reaches, and after the first one grant the onboarding Charm and
@@ -825,6 +856,29 @@ async function explainZero(
   } catch (error) {
     await ctx.db.unnoteZero(profile.id, pr.repoId, pr.number, reason).catch(() => undefined);
     throw error;
+  }
+}
+
+/**
+ * `explainZero`, except that a failure is logged and goes no further: the row only explains, and a delivery
+ * that has scored (or is about to) must not fail, or wait for its retry, because of it.
+ */
+async function tryExplainZero(
+  ctx: Execution,
+  profile: Pick<ProfileItem, 'id' | 'level' | 'accessStale'>,
+  event: PullRequestEvent,
+  reason: ZeroReason,
+  deliveryId: string,
+  now: number,
+): Promise<void> {
+  try {
+    await explainZero(ctx, profile, event, reason, deliveryId, now);
+  } catch (error) {
+    ctx.log.error(
+      'ingest.zero_row_failed',
+      { userId: profile.id, repoId: event.pr.repoId, prNumber: event.pr.number },
+      error,
+    );
   }
 }
 
@@ -979,31 +1033,30 @@ async function executePullRequest(
   const subject = plan.actor ? toPlayerState(plan.actor) : createPlayerState(event.actor.id);
   const forPr = score(event, subject, prState, now).counterUpdates.pr;
 
-  // The players' pointers go first, so a record never names a player whose pointer is missing; the PR
-  // record's own `ttl` and the other records' are renewed together, at most once a month (Requirement 3.7).
-  for (const id of plan.pointers) {
-    await ctx.db.putPRRef(id, pr.repoId, pr.number, now);
+  // An event dropped for want of access only leaves its explanation (below); the record is not touched.
+  const records = !explainsOnly(plan);
+  // The players' pointers go first, so a record never names a player whose pointer is missing. The record's
+  // own `ttl` is set when this write makes it; an existing one is renewed after the credits (Requirement 3.8).
+  if (records) {
+    for (const id of plan.pointers) {
+      await ctx.db.putPRRef(id, pr.repoId, pr.number, now);
+    }
+    if (plan.upsertFacts) {
+      await ctx.db.upsertPR(
+        pr,
+        {
+          syncCount: (forPr.syncCount ?? prState.syncCount) - prState.syncCount,
+          reviewRoundCount:
+            (forPr.reviewRoundCount ?? prState.reviewRoundCount) - prState.reviewRoundCount,
+        },
+        deliveryId,
+        { nowMs: now, create: plan.bundleRead && bundle.meta === null, players: plan.pointers },
+      );
+    } else {
+      await ctx.db.stampPR(pr.repoId, pr.number, plan.pointers);
+    }
   }
-  const refresh = prRefreshDue(bundle.meta?.ttl ?? null, now);
-  const stamp = { nowMs: now, refresh, players: plan.pointers };
-  if (plan.upsertFacts) {
-    await ctx.db.upsertPR(
-      pr,
-      {
-        syncCount: (forPr.syncCount ?? prState.syncCount) - prState.syncCount,
-        reviewRoundCount:
-          (forPr.reviewRoundCount ?? prState.reviewRoundCount) - prState.reviewRoundCount,
-      },
-      deliveryId,
-      stamp,
-    );
-  } else {
-    await ctx.db.stampPR(pr.repoId, pr.number, stamp);
-  }
-  if (refresh && bundle.meta !== null) {
-    await ctx.db.refreshPR(pr.repoId, pr.number, bundle, now);
-  }
-  if (event.kind === 'review_submitted' && forPr.review && !event.actor.isBot) {
+  if (records && event.kind === 'review_submitted' && forPr.review && !event.actor.isBot) {
     await ctx.db.putReview(pr.repoId, pr.number, {
       reviewerId: forPr.review.reviewerId,
       reviewerIsBot: false,
@@ -1035,14 +1088,24 @@ async function executePullRequest(
     }
   }
 
-  if (plan.noAccess) {
-    await explainZero(ctx, plan.noAccess, event, 'no_access', deliveryId, now);
-  }
   if (plan.actor && SCORING_KINDS.has(event.kind)) {
     await credit(ctx, ledger, plan.actor.id, event, actorState, bundle, deliveryId, now);
   }
   for (const other of plan.credits) {
     await credit(ctx, ledger, other.profile.id, other.event, prState, bundle, deliveryId, now);
+  }
+
+  // Bookkeeping comes after the scoring and never fails the delivery: a failure is logged and the next
+  // event on the PR (or the weekly rollover, for a record that gets none) does it again.
+  if (records && plan.bundleRead && bundle.meta !== null && prRefreshDue(bundle.meta.ttl, now)) {
+    try {
+      await ctx.db.refreshPR(pr.repoId, pr.number, bundle, now);
+    } catch (error) {
+      ctx.log.error('ingest.refresh_failed', { repoId: pr.repoId, prNumber: pr.number }, error);
+    }
+  }
+  if (plan.noAccess) {
+    await tryExplainZero(ctx, plan.noAccess, event, 'no_access', deliveryId, now);
   }
 }
 
@@ -1187,6 +1250,16 @@ export async function processDelivery(
       } else {
         await executePullRequest(execution, ledger, plan, deliveryId, now);
       }
+    }
+    if (work.every(explainsOnly)) {
+      // All it did was say that the player was denied access. It is not done: when GitHub sends it again
+      // (by hand, or as a missed delivery) after the player has regained access, it must still be scored,
+      // so the claim ends instead of completing. Sent again meanwhile, it finds its row written and is dropped.
+      await releaseDelivery(ctx, deliveryId);
+      if (digest !== undefined) {
+        await releaseDelivery(ctx, bodyKey(digest));
+      }
+      return 'processed';
     }
     // The delivery first, then its body: a body that is done while its delivery is not would refuse the
     // redelivery that has to finish it.

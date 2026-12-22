@@ -4,7 +4,7 @@
  * of them, the export of those records, the zero-XP Combat Log rows, and last week's summary.
  */
 import { CAPS, charmDefinition, makeCharm } from '@mergescape/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LogResponse, MeResponse } from '../src/api-types';
 import {
   DELETED_ACTOR_ID,
@@ -294,7 +294,7 @@ describe('deleting a player takes their id off every PR record', () => {
           },
           {},
           undefined,
-          { nowMs: game.clock.now, refresh: false, players: [AUTHOR_ID] },
+          { nowMs: game.clock.now, create: false, players: [AUTHOR_ID] },
         );
         await game.db.putReview(REPO_ID, 17, {
           reviewerId: AUTHOR_ID,
@@ -674,5 +674,273 @@ describe('the reviewer records that hold the per-reviewer caps', () => {
     expect(inlineOf(game)).toBeUndefined();
     expect(pr(game, 17).map((item) => item.SK)).toEqual(['META']);
     expect(JSON.stringify(pr(game, 17))).not.toContain(`"reviewer_id":${String(REVIEWER_ID)}`);
+  });
+});
+
+/** What the code stored before expiry and pointers: no `ttl`, no `ref_ids` and no pointer. */
+async function asBeforePointers(game: Game): Promise<void> {
+  const { DeleteCommand, UpdateCommand } = await import('@aws-sdk/lib-dynamodb');
+  for (const item of game.fake.snapshot()) {
+    const sk = String(item.SK);
+    if (String(item.PK).startsWith('PR#')) {
+      await game.fake.send(
+        new UpdateCommand({
+          TableName: 'mergescape',
+          Key: { PK: item.PK, SK: item.SK },
+          UpdateExpression: 'REMOVE #a, #b',
+          ExpressionAttributeNames: { '#a': 'ttl', '#b': 'ref_ids' },
+        }),
+      );
+    } else if (sk.startsWith('PRREF#')) {
+      await game.fake.send(
+        new DeleteCommand({ TableName: 'mergescape', Key: { PK: item.PK, SK: item.SK } }),
+      );
+    }
+  }
+}
+
+/** Make every call to the table for which `when(input, command name)` holds fail, for both Lambdas' roles. */
+function failWhen(game: Game, when: (input: Record<string, unknown>, command: string) => boolean) {
+  const fake = game.fake as unknown as { dispatch(...args: unknown[]): unknown };
+  const real = fake.dispatch.bind(fake);
+  return vi.spyOn(fake, 'dispatch').mockImplementation((command, allowed, role) => {
+    const input = (command as { input?: Record<string, unknown> }).input ?? {};
+    if (when(input, (command as object).constructor.name)) {
+      throw new Error('throttled');
+    }
+    return real(command, allowed, role);
+  });
+}
+
+const pointersOf = (game: Game, id: number) =>
+  itemsWithPrefix(game.fake, `USER#${id}`).filter((item) => String(item.SK).startsWith('PRREF#'));
+
+describe('records stored before expiry and pointers (Requirement 3.8)', () => {
+  it('get them at the weekly rollover, and a deletion then finds them after their Combat Log rows are gone', async () => {
+    const game = await populated();
+    await asBeforePointers(game);
+    expect(pr(game, 17).some((item) => item.ttl !== undefined)).toBe(false);
+    expect(pointersOf(game, AUTHOR_ID)).toEqual([]);
+
+    game.clock.now += 7 * DAY;
+    await game.rollover();
+    const at = nowSeconds(game);
+    for (const item of [...pr(game, 17), ...pr(game, 18)]) {
+      expect(Number(item.ttl), `${String(item.PK)} ${String(item.SK)}`).toBeGreaterThanOrEqual(
+        at + PR_TTL_SECONDS - 60,
+      );
+    }
+    // The players whose Combat Log rows name the record: the merger has none, so nothing names this one for them.
+    for (const id of [AUTHOR_ID, REVIEWER_ID]) {
+      expect(pointersOf(game, id).map((item) => item.SK)).toContain(`PRREF#${REPO_ID}#17`);
+      expect(Number(pointersOf(game, id)[0]?.ttl)).toBeGreaterThanOrEqual(at + PR_TTL_SECONDS - 60);
+    }
+    expect(metaOf(game, 17)?.ref_ids).toEqual(new Set([AUTHOR_ID, REVIEWER_ID]));
+
+    // The rows that named the records are swept; the pointers still find them.
+    game.fake.expireTtl(nowSeconds(game) + 91 * 86_400);
+    expect(
+      itemsWithPrefix(game.fake, `USER#${AUTHOR_ID}`).some((item) =>
+        String(item.SK).startsWith('EVT#'),
+      ),
+    ).toBe(false);
+    expect((await remove(game)).status).toBe(204);
+    expect(pr(game, 18)).toEqual([]);
+    expect(metaOf(game, 17)?.author_id).toBe(DELETED_ACTOR_ID);
+  });
+
+  it('is done once: a second rollover writes nothing to the records, and one that fails does not stop the rollover', async () => {
+    const game = await populated();
+    await asBeforePointers(game);
+    // A failure while repairing is logged by id and the rollover still finishes; the next one completes it.
+    game.intercept.api = (input) => {
+      if (String(input.Key?.PK).startsWith('PR#') && input.UpdateExpression) {
+        throw new Error('throttled');
+      }
+    };
+    const result = await game.rollover();
+    expect(result.processed).toBeGreaterThan(0);
+    expect(game.logs.some((line) => line.includes('rollover.backfill_failed'))).toBe(true);
+    expect(game.logs.join('')).not.toMatch(/octo-cat|rev-iewer|mer-ger/);
+    game.intercept.api = undefined;
+    await game.rollover();
+    expect(pr(game, 17).every((item) => item.ttl !== undefined)).toBe(true);
+
+    const calls = game.fake.calls.length;
+    await game.rollover();
+    const writes = game.fake.calls
+      .slice(calls)
+      .filter((call) => ['PutItem', 'UpdateItem', 'DeleteItem'].includes(call.operation))
+      .filter((call) => JSON.stringify(call.input).includes('PR#'));
+    expect(writes).toEqual([]);
+  });
+
+  it('is bounded: only so many records are repaired in one go, newest first', async () => {
+    const game = await populated();
+    await asBeforePointers(game);
+    const bounds = { examine: 10, repair: 1 };
+    expect(await game.db.backfillPrRecords(AUTHOR_ID, game.clock.now, bounds)).toBe(1);
+    const done = [17, 18].filter((number) => metaOf(game, number)?.ttl !== undefined);
+    expect(done).toHaveLength(1);
+    expect(await game.db.backfillPrRecords(AUTHOR_ID, game.clock.now, bounds)).toBe(1);
+    expect(await game.db.backfillPrRecords(AUTHOR_ID, game.clock.now, bounds)).toBe(0);
+  });
+
+  it('gives a signed-in reviewer already on the record a pointer when the next event comes', async () => {
+    const game = await populated();
+    await asBeforePointers(game);
+    await deliverAll(game, ['pull_request.synchronize'], 17);
+    for (const id of [AUTHOR_ID, REVIEWER_ID]) {
+      expect(pointersOf(game, id).map((item) => item.SK)).toContain(`PRREF#${REPO_ID}#17`);
+    }
+    expect(metaOf(game, 17)?.ref_ids).toEqual(expect.objectContaining({}));
+    const listed = [...(metaOf(game, 17)?.ref_ids as Set<number>)];
+    expect(listed).toEqual(expect.arrayContaining([AUTHOR_ID, REVIEWER_ID]));
+  });
+});
+
+describe('the ttl of a PR record never outlives its other items', () => {
+  it('is not renewed by an event that did not read the record (a player without access comments)', async () => {
+    const game = makeGame();
+    await game.signIn(AUTHOR_ID, undefined, LOGINS[AUTHOR_ID]);
+    await game.signIn(REVIEWER_ID, [123], LOGINS[REVIEWER_ID]);
+    await deliverAll(game, ['pull_request.opened'], 17);
+    const first = Number(metaOf(game, 17)?.ttl);
+    expect(first).toBeGreaterThan(0);
+    game.clock.now += 40 * DAY;
+    await game.deliver(fixtureDelivery('pull_request_review_comment.created', renumber(17)));
+    expect(Number(metaOf(game, 17)?.ttl)).toBe(first);
+  });
+
+  it('is renewed last: when renewing the rest fails, it keeps its old value', async () => {
+    const game = await populated();
+    const first = Number(metaOf(game, 17)?.ttl);
+    game.clock.now += 40 * DAY;
+    const spy = failWhen(game, (input) =>
+      String((input.Key as { SK?: string })?.SK).startsWith('PRREF#'),
+    );
+    const reply = await game.deliver(fixtureDelivery('pull_request.synchronize', renumber(17)));
+    spy.mockRestore();
+    // The bookkeeping failed and the delivery did not: it was scored and finished, and the failure was logged.
+    expect(reply.statusCode).toBe(200);
+    expect(game.logs.some((line) => line.includes('ingest.refresh_failed'))).toBe(true);
+    expect(Number(metaOf(game, 17)?.ttl)).toBe(first);
+    // The next event on the PR does it again, and the item that says a refresh is due comes last.
+    await deliverAll(game, ['pull_request.synchronize'], 17);
+    expect(Number(metaOf(game, 17)?.ttl)).toBeGreaterThan(first);
+    for (const item of pr(game, 17)) {
+      expect(Number(item.ttl), String(item.SK)).toBe(Number(metaOf(game, 17)?.ttl));
+    }
+  });
+});
+
+describe('an event dropped for want of access (Requirement 2.6)', () => {
+  /** The author has not signed in; the reviewer has, with an installation list that does not hold the App's. */
+  async function deniedReviewer(): Promise<Game> {
+    const game = makeGame();
+    await game.signIn(REVIEWER_ID, [123], LOGINS[REVIEWER_ID]);
+    return game;
+  }
+
+  it('writes only its row and the flag: no review, no counted place, no pointer, no PR record', async () => {
+    const game = await deniedReviewer();
+    await game.deliver(fixtureDelivery('pull_request_review.approved', renumber(17)));
+    await game.deliver(fixtureDelivery('pull_request_review_comment.created', renumber(17)));
+    expect(pr(game, 17)).toEqual([]);
+    const own = itemsWithPrefix(game.fake, `USER#${REVIEWER_ID}`).map((item) => String(item.SK));
+    expect(own.filter((sk) => sk !== 'PROFILE' && !sk.startsWith('EVT#'))).toEqual([
+      `PRREF#${REPO_ID}#17`,
+    ]);
+    // That item only holds the claim of the one row; it names no record.
+    expect(pointersOf(game, REVIEWER_ID)[0]?.noted).toEqual(new Set(['no_access']));
+    const entries = ((await game.get('/log', REVIEWER_ID)).body as unknown as LogResponse).entries;
+    expect(entries.map((entry) => entry.skip)).toEqual(['no_access']);
+    expect(await game.db.getProfile(REVIEWER_ID)).toMatchObject({ accessStale: true });
+    auditSchema(game.fake);
+  });
+
+  it('stays scoreable when GitHub sends it again after the player has access', async () => {
+    const game = await deniedReviewer();
+    const approval = fixtureDelivery('pull_request_review.approved', renumber(17));
+    expect((await game.deliver(approval)).statusCode).toBe(200);
+    expect((await game.db.getProfile(REVIEWER_ID))?.xp).toBe(0);
+    // Meanwhile it is only dropped: nothing more is written.
+    const calls = game.fake.calls.length;
+    expect((await game.deliver(approval)).statusCode).toBe(200);
+    expect(
+      game.fake.calls
+        .slice(calls)
+        .filter((call) => ['PutItem', 'UpdateItem'].includes(call.operation))
+        .filter((call) => JSON.stringify(call.input).includes('EVT#')),
+    ).toEqual([]);
+    // The player signs in again with access, and the same delivery is sent once more.
+    await game.db.upsertProfileOnLogin({
+      id: REVIEWER_ID,
+      login: LOGINS[REVIEWER_ID] ?? '',
+      installations: [123, 777001],
+      nowMs: game.clock.now,
+    });
+    expect((await game.deliver(approval)).statusCode).toBe(200);
+    expect((await game.db.getProfile(REVIEWER_ID))?.xp).toBeGreaterThan(0);
+  });
+
+  it('does not fail a delivery when its explanation cannot be written, and logs only ids', async () => {
+    const game = makeGame();
+    await game.signIn(AUTHOR_ID, undefined, LOGINS[AUTHOR_ID]);
+    const spy = failWhen(game, (input) =>
+      String((input.Item as { SK?: string })?.SK).startsWith('EVT#'),
+    );
+    const reply = await game.deliver(fixtureDelivery('pull_request.opened.draft', renumber(18)));
+    spy.mockRestore();
+    expect(reply.statusCode).toBe(200);
+    expect(game.logs.some((line) => line.includes('ingest.zero_row_failed'))).toBe(true);
+    expect(game.logs.join('')).not.toContain('octo-cat');
+  });
+});
+
+describe('the export of a record with no PR item', () => {
+  it("still holds the player's own review, with the shared facts left empty", async () => {
+    const game = await populated();
+    await game.db.putPRRef(REVIEWER_ID, REPO_ID, 99, game.clock.now);
+    await game.db.putReview(REPO_ID, 99, {
+      reviewerId: REVIEWER_ID,
+      reviewerIsBot: false,
+      state: 'APPROVED',
+      submittedAt: '2026-11-09T12:00:00Z',
+      deliveryId: 'orphan-review',
+    });
+    const body = (await game.get('/export', REVIEWER_ID)).body as unknown as {
+      pullRequests: Record<string, unknown>[];
+    };
+    const record = body.pullRequests.find((entry) => entry.prNumber === 99);
+    expect(record).toMatchObject({
+      repoId: REPO_ID,
+      author: null,
+      mergedBy: null,
+      repoPrivate: null,
+      yourReviews: [{ state: 'APPROVED', submittedAt: '2026-11-09T12:00:00Z' }],
+    });
+    expect(JSON.stringify(record)).not.toContain('orphan-review');
+  });
+});
+
+describe('deleting a very large account makes progress on a retry', () => {
+  it('removes each pointer and its Combat Log rows once its PR is dealt with', async () => {
+    const game = await populated();
+    // The delete dies while it deals with PR 18, after PR 17 is done.
+    const spy = failWhen(
+      game,
+      (input, command) => command === 'BatchWriteCommand' && JSON.stringify(input).includes('#18'),
+    );
+    await expect(game.db.deleteUser(AUTHOR_ID)).rejects.toThrow('throttled');
+    await new Promise((done) => setTimeout(done, 20));
+    spy.mockRestore();
+    const own = itemsWithPrefix(game.fake, `USER#${AUTHOR_ID}`).map((item) => String(item.SK));
+    expect(own).toContain('PROFILE');
+    expect(own).not.toContain(`PRREF#${REPO_ID}#17`);
+    expect(own).toContain(`PRREF#${REPO_ID}#18`);
+    expect((await remove(game)).status).toBe(204);
+    expect(itemsWithPrefix(game.fake, `USER#${AUTHOR_ID}`)).toEqual([]);
+    expect(pr(game, 18)).toEqual([]);
   });
 });

@@ -207,6 +207,7 @@ describe('Privacy, Terms and Cookies say the same as PRIVACY.md, TERMS.md and CO
       'data protection authority',
       '365 days',
       'off until you turn it on',
+      'at the very moment you deleted',
     ]) {
       expect(page.toLowerCase(), `page: ${fact}`).toContain(fact.toLowerCase());
       expect(privacyMd.toLowerCase(), `PRIVACY.md: ${fact}`).toContain(fact.toLowerCase());

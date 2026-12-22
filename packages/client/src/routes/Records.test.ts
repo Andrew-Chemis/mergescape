@@ -61,7 +61,7 @@ describe('Combat Log rows that earned nothing', () => {
     ['draft', 'Draft pull requests earn once they are marked ready for review.'],
     ['cap', 'You reached a limit'],
     ['own_pr', 'Reviewing or commenting on your own pull request does not earn.'],
-    ['no_access', 'your connection to GitHub needs a refresh'],
+    ['no_access', 'could not see your access to this repository'],
   ] as const)(
     'shows a %s row muted, with one plain sentence and no math to open',
     async (skip, sentence) => {
@@ -82,7 +82,7 @@ describe('Combat Log rows that earned nothing', () => {
       .getAllByRole('listitem')
       .find((li) => li.classList.contains('zero')) as HTMLElement;
     // A fixture build has no backend, so there is nothing to link to; the sentence still says what to do.
-    expect(row.textContent).toContain('needs a refresh');
+    expect(row.textContent).toContain('signing in again fixes it');
   });
 
   it('is no kill: the last-kill panel, the score ticker and the level read the newest scored row', async () => {
@@ -106,18 +106,22 @@ describe('Combat Log rows that earned nothing', () => {
 describe('the connection notice', () => {
   it('shows on Town and in Settings while accessStale is set, and not otherwise', async () => {
     await renderApp({ me: { accessStale: true } });
-    expect(screen.getByRole('region', { name: 'Your connection needs a refresh' })).toBeTruthy();
-    expect(textOf(screen.getByRole('main'))).toContain('Signing in again reads them afresh');
+    expect(screen.getByRole('region', { name: 'Some of your work was not counted' })).toBeTruthy();
+    const text = textOf(screen.getByRole('main'));
+    expect(text).toContain('If you have access now, signing in again fixes it');
+    expect(text).toContain('the game cannot count that repository for you');
+    // It never says that GitHub changed something.
+    expect(text).not.toMatch(/GitHub has changed|changed which/);
   });
 
   it('shows in Settings too', async () => {
     await renderApp({ hash: '#/settings', me: { accessStale: true } });
-    expect(screen.getByRole('region', { name: 'Your connection needs a refresh' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Some of your work was not counted' })).toBeTruthy();
   });
 
   it('is absent when the connection is fine', async () => {
     await renderApp();
-    expect(screen.queryByRole('region', { name: 'Your connection needs a refresh' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Some of your work was not counted' })).toBeNull();
   });
 });
 

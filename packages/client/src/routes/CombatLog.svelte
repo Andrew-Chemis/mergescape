@@ -67,7 +67,7 @@
                 <small class="why">
                   {ZERO_REASON_TEXT[entry.skip]}
                   {#if entry.skip === 'no_access' && refreshHref}
-                    <a href={refreshHref}>Sign in again to refresh it.</a>
+                    <a href={refreshHref}>Sign in again.</a>
                   {/if}
                 </small>
               </span>
