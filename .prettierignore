@@ -6,8 +6,6 @@ pnpm-lock.yaml
 
 # Spec material and mocks are authored outside the code toolchain.
 .kiro
-SPEC.md
-mergescape-mocks.html
 
 # Agent hooks are synced from the shared skills plugin; keep them byte-identical to the source.
 .claude

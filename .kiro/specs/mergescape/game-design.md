@@ -1,6 +1,6 @@
 # Mergescape — Game Design
 
-Status: DRAFT for owner review · 2026-11-08 · Extends `design.md` (systems) with the *why*: pillars, the kinds of fun, the loops, two new layers (Expeditions, the Forge), and Feats (achievements). Where this document and `design.md` disagree, this one wins and `design.md` is to be updated.
+Status: implemented (tasks 20 to 24) · written 2026-11-08 · Extends `design.md` (systems) with the *why*: pillars, the kinds of fun, the loops, two new layers (Expeditions, the Forge), and Feats (achievements). Where this document and `design.md` disagree, this one wins; update `design.md` in the same change.
 
 Seed: `5aA9xwWX50Npk7orRlfZbP7960FJJGWoKoAzR5JpXNSoAg5zjMZUyhaSMEyQu2GC`. Fragments of it name things below: the **Crossroads of Wix** (xwWX), the **Orrl Falls** (orRlf), **Koko Woods** (WoKo), **Silverhall** (Ag, silver), the **Mazu Deep** (MZU), the **Quu Spire** (Qu), and **The Garbage Collector** (GC), a thing that lives at the bottom of the Spire and eats what nobody references any more. "7960" is the year on the oldest coin in the game.
 
@@ -72,7 +72,7 @@ Four nested loops. Each has an input, a decision, a payoff and an anticipation h
 - **Input:** the overnight expedition has returned; supplies have accumulated.
 - **Decisions:** open the expedition's loot (one reveal), choose the next region and duration, queue one Forge job if materials allow, play a Pledge if it's Monday or Tuesday.
 - **Payoff:** loot reveal (gear, materials, a Charm pack), a Forge item finishing, maybe a Feat.
-- **Hook:** the expedition timer. "Returns in 9 h" is the reason to come back tomorrow. It is also the only timer in the game.
+- **Hook:** the expedition timer. "Returns in 9 h" is the reason to come back tomorrow. It is the only timer the daily loop is built on; Forge jobs (§7.2) are optional.
 
 ### 5.3 Weekly loop (ten minutes across the week)
 
@@ -112,7 +112,7 @@ Supplies bank without limit and never decay. They are shown on Town as a small s
 
 ### 6.2 Expeditions
 
-The character is either in Town or on an expedition. An expedition is **sending the character to a region for a real-time duration, paying Provisions, and receiving a loot roll on return**. This is the idle timer, and the only one.
+The character is either in Town or on an expedition. An expedition is **sending the character to a region for a real-time duration, paying Provisions, and receiving a loot roll on return**. This is the main idle timer; Forge jobs (§7.2) are the optional second one.
 
 | Parameter | Rule |
 |---|---|
@@ -162,7 +162,7 @@ Five slots: **Weapon, Body, Cape, Trinket, Pet**. Each piece has a tier, a slot,
 
 Full set bonus: all five pieces same tier → +0.25. Affixes (one per piece, rolled at the Forge with Flux or found on expedition gear): **Keen** (+0.1 Power on reviews), **Stout** (+0.1 on merges), **Quick** (expeditions 10% shorter), **Lucky** (+5% Charm-pack odds), **Hoarder** (+1 supply per event).
 
-Power budget: Charms up to +4.0 (five slots, realistic), gear up to +2.25 (five Dragon pieces + set), Pledges up to +1.0, Feat gear bonus up to +0.5 (§8). New Power cap: **9** (was 8). Gear's share is meaningful but Charms stay the headline.
+Power budget: Charms up to +4.0 (five slots, realistic), gear up to +2.25 (five Dragon pieces + set), Pledges up to +1.0, Feat gear bonus up to +0.5 (§8). Power cap: **9**. Gear's share is meaningful but Charms stay the headline.
 
 ### 7.2 The Forge
 
@@ -340,11 +340,3 @@ No energy, no stamina, no daily login reward (streaks only add Endurance points)
 | Feat displayed on badge | ≥50% of badge users | Feats matter to people |
 
 All measured as aggregates in CloudWatch; no per-user analytics.
-
----
-
-## 14. Changes this document requires elsewhere
-
-- `requirements.md`: add Requirements 15 (Supplies and Expeditions), 16 (Forge, gear, pets), 17 (Feats); amend 4.5 (Power cap 9, gear and Feat sources); amend 10.1 (new screens: Expedition, Forge, Feats).
-- `design.md`: add §6.6 Supplies and Expeditions, §6.7 Forge and gear, §6.8 Feats (summaries pointing here); amend §4.3 Power; add `EXPEDITION#`, `JOB#`, `FEAT#` items to §9.1; amend screens table.
-- `tasks.md`: add tasks 20–24 after task 19 (shared expedition/forge/feat models; backend endpoints and timers; client screens; content pass; feel pass). Resume implementation at task 2 once the owner approves this document.

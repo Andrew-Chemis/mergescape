@@ -11,8 +11,6 @@ export default defineConfig(
     '**/cdk.out/**',
     // Spec material and mocks are authored outside the code toolchain.
     '.kiro/**',
-    'SPEC.md',
-    'mergescape-mocks.html',
   ]),
   js.configs.recommended,
   tseslint.configs.recommended,
