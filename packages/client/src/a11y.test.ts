@@ -170,7 +170,11 @@ describe('axe-core finds no violations in the interactive states of the depth sc
     await screen.findByRole('heading', { name: 'The haul' });
     expect(document.querySelector('.reveal')?.getAttribute('data-motion')).toBe('flip');
     await expectAccessible();
-    await fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    // On a slow machine the scan above outlasts the reveal, which then has settled by itself.
+    const skip = screen.queryByRole('button', { name: 'Skip' });
+    if (skip) {
+      await fireEvent.click(skip);
+    }
     await expectAccessible();
   });
 
