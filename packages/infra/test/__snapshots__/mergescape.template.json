@@ -675,7 +675,7 @@
       "Type": "AWS::CloudWatch::Alarm",
       "Properties": {
         "AlarmActions": [{ "Ref": "AlertTopic2720D535" }],
-        "AlarmDescription": "A GitHub webhook delivery failed five times and will not be tried again, so that activity is lost to the game. Look at the App's Advanced tab, Recent Deliveries, for the failed delivery and its status.",
+        "AlarmDescription": "A GitHub webhook delivery failed five times, or was refused, and will not be tried again, so that activity is lost to the game. Look at the App's Advanced tab, Recent Deliveries, for its status. A 401 means the webhook secret in Parameter Store does not match the App.",
         "AlarmName": "mergescape-prod-redelivery-abandoned",
         "ComparisonOperator": "GreaterThanOrEqualToThreshold",
         "DatapointsToAlarm": 1,
