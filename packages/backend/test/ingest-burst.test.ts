@@ -329,12 +329,15 @@ describe('a redelivery of a review that died after its record was written', () =
 });
 
 /** A player with the Rubber Duck: extra Power on a review that comes with 3 or more inline comments. */
-async function duckHarness(): Promise<Harness> {
+const duckHarness = (): Promise<Harness> => charmHarness('rubber-duck');
+
+/** A reviewer who holds one Charm, on the production settle time. */
+async function charmHarness(id: Parameters<typeof charmDefinition>[0]): Promise<Harness> {
   const h = makeIngestHarness({ reviewSettleMs: REVIEW_SETTLE_MS });
   await h.signIn(PLAYERS.reviewer);
   const profile = await h.db.getProfile(REVIEWER_ID, true);
-  const duck = charmDefinition('rubber-duck') as NonNullable<ReturnType<typeof charmDefinition>>;
-  await h.db.saveProfile(REVIEWER_ID, profile?.version ?? 0, { charms: [makeCharm(duck)] });
+  const charm = charmDefinition(id) as NonNullable<ReturnType<typeof charmDefinition>>;
+  await h.db.saveProfile(REVIEWER_ID, profile?.version ?? 0, { charms: [makeCharm(charm)] });
   return h;
 }
 
@@ -402,6 +405,53 @@ describe('a review processed before its inline comments', () => {
     await inTurn(h, fiveComments());
     expect(await finishesAtOnce(h, submitted(60_001))).toBe(true);
     await expectFiveComments(h);
+  });
+
+  /** A 50-line PR opened an hour before the approval, whose size the game knows from its opening. */
+  async function hotPotatoRow(deliver: (h: Harness, approval: Delivery) => Promise<void>) {
+    const h = await charmHarness('hot-potato');
+    await h.signIn(PLAYERS.author);
+    const small = (payload: Record<string, unknown>): void => {
+      Object.assign(payload.pull_request as object, {
+        additions: 40,
+        deletions: 10,
+        created_at: new Date(START - 3_600_000).toISOString().replace('.000Z', 'Z'),
+      });
+    };
+    await inTurn(h, [fixtureDelivery('pull_request.opened', small)]);
+    const approval = fixtureDelivery('pull_request_review.approved', (payload) => {
+      small(payload);
+      (payload.review as Record<string, unknown>).submitted_at = new Date(START - 1_000)
+        .toISOString()
+        .replace('.000Z', 'Z');
+    });
+    vi.useFakeTimers();
+    const delivered = deliver(h, approval);
+    await vi.runAllTimersAsync();
+    await delivered;
+    vi.useRealTimers();
+    return JSON.stringify((await reviewRow(h))?.breakdown);
+  }
+
+  it('pays Hot Potato when the comment is delivered before the approval', async () => {
+    const breakdown = await hotPotatoRow((h, approval) => inTurn(h, [comment(), approval]));
+    expect(breakdown).toContain('Hot Potato');
+  });
+
+  it('pays Hot Potato when the approval is delivered before the comment', async () => {
+    const breakdown = await hotPotatoRow(async (h, approval) => {
+      const review = h.handler(approval);
+      await vi.advanceTimersByTimeAsync(REVIEW_SETTLE_MS / 2);
+      await inTurn(h, [comment()]);
+      expect((await review).statusCode).toBe(200);
+    });
+    expect(breakdown).toContain('Hot Potato');
+  });
+
+  it('does not pay Hot Potato for an approval without a comment', async () => {
+    const breakdown = await hotPotatoRow((h, approval) => inTurn(h, [approval]));
+    expect(breakdown).toBeDefined();
+    expect(breakdown).not.toContain('Hot Potato');
   });
 
   it('adds up the comments that v1 stored one record each', async () => {
